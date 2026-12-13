@@ -193,6 +193,7 @@ document.addEventListener("DOMContentLoaded", () => {
           prep_mins: Number($("dishPrep").value || 20),
           dietary_tags: $("dishTags").value.split(",").map((s) => s.trim()).filter(Boolean),
           image_url: $("dishImage").value.trim(),
+          video_url: $("dishVideo").value.trim(),
           description: $("dishDesc").value.trim(),
           is_frozen_uncooked: $("dishFrozen").checked,
           is_catering_available: $("dishCatering").checked,

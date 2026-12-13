@@ -46,6 +46,7 @@ class MenuItemCreateRequest(BaseModel):
     discount_pct: float = Field(0.0, ge=0.0, le=60.0)
     prep_mins: int = Field(20, ge=5, le=180)
     image_url: str = ""
+    video_url: str = ""
     dietary_tags: list[str] = Field(default_factory=list)
     is_frozen_uncooked: bool = False
     is_catering_available: bool = False
@@ -60,6 +61,7 @@ class MenuItemUpdateRequest(BaseModel):
     discount_pct: float | None = Field(default=None, ge=0.0, le=60.0)
     prep_mins: int | None = Field(default=None, ge=5, le=180)
     image_url: str | None = None
+    video_url: str | None = None
     available: bool | None = None
     is_frozen_uncooked: bool | None = None
     is_catering_available: bool | None = None

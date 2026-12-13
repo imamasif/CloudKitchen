@@ -14,6 +14,8 @@ const ck = {
   selectedVendorId: null,
   selectedCategory: "ALL",
   selectedPartnerId: "cloudkitchen_fleet",
+  tipPct: 15,
+  promoCode: "",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -180,47 +182,149 @@ function renderDishes() {
     return;
   }
 
+  const qtyMap = {};
+  (ck.cart?.items || []).forEach((ci) => { qtyMap[ci.item_id] = ci.quantity; });
+
   $("dishGrid").innerHTML = ck.menu
-    .map(
-      (d) => `
+    .map((d) => {
+      const inCartQty = qtyMap[d.item_id] || 0;
+      return `
       <article class="dish-card">
-        <div class="dish-img-wrap">
+        <div class="dish-img-wrap" style="cursor:pointer;" onclick="openDishPreview('${esc(d.item_id)}', false)">
           <img src="${esc(d.image_url)}" alt="${esc(d.name)}" loading="lazy" />
           <div class="dish-badges">
             ${d.discount_pct > 0 ? `<span class="badge badge-rose">-${d.discount_pct}% OFF</span>` : ""}
-            ${d.is_frozen_uncooked ? `<span class="badge badge-blue">❄️ Frozen Uncooked</span>` : ""}
-            ${d.image_source === "builtin_studio" ? `<span class="badge badge-subtle">✨ Studio Photo</span>` : ""}
+            ${d.is_frozen_uncooked ? `<span class="badge badge-blue">❄️ Frozen</span>` : ""}
+            ${d.image_source === "builtin_studio" ? `<span class="badge badge-subtle">✨ Studio Pic</span>` : ""}
           </div>
+          <span class="dish-price-chip">${fmt(d.effective_price)}</span>
+          ${d.video_url ? `<button type="button" class="video-play-pill" onclick="event.stopPropagation(); openDishPreview('${esc(d.item_id)}', true)">▶ Video</button>` : ""}
         </div>
         <div class="dish-body">
           <div style="display:flex;justify-content:space-between;font-size:0.74rem;" class="muted-xs">
-            <span>${esc(d.vendor_name)}</span>
+            <strong>${esc(d.vendor_name)}</strong>
             <span>📍 ${d.distance_km ?? "—"} km · ~${d.est_eta_mins}m</span>
           </div>
-          <h3 style="font-size:0.93rem;font-weight:700;line-height:1.3;">${esc(d.name)}</h3>
+          <h3 style="font-size:0.93rem;font-weight:700;line-height:1.3;cursor:pointer;" onclick="openDishPreview('${esc(d.item_id)}', false)">${esc(d.name)}</h3>
           <p class="muted-xs" style="line-height:1.4;">${esc(d.description)}</p>
           <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:2px;">
             <span class="badge badge-subtle">${esc(d.category)}</span>
             <span class="badge badge-subtle">⏱ ${d.prep_mins}m prep</span>
             <span class="badge badge-subtle">${esc(d.serving_size)}</span>
           </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:auto;padding-top:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:auto;padding-top:8px;gap:8px;">
             <div>
-              <strong class="mono" style="font-size:1.15rem;">${fmt(d.effective_price)}</strong>
+              <strong class="mono" style="font-size:1.12rem;">${fmt(d.effective_price)}</strong>
               ${d.discount_pct > 0 ? `<span class="muted-xs mono" style="text-decoration:line-through;margin-left:5px;">${fmt(d.price)}</span>` : ""}
             </div>
-            <button class="btn btn-primary btn-sm" onclick="addDishToCart('${esc(d.item_id)}', 1)">+ Add to Cart</button>
+            ${inCartQty > 0
+              ? `<div class="qty-stepper">
+                  <button onclick="setCartQty('${esc(d.item_id)}', ${inCartQty - 1})" aria-label="Decrease">−</button>
+                  <span>${inCartQty}</span>
+                  <button onclick="setCartQty('${esc(d.item_id)}', ${inCartQty + 1})" aria-label="Increase">+</button>
+                </div>`
+              : `<button class="btn btn-primary btn-sm" onclick="addDishToCart('${esc(d.item_id)}', 1)">+ Add</button>`}
           </div>
         </div>
-      </article>`
-    )
+      </article>`;
+    })
     .join("");
 }
+
+/* ==================== DISH PHOTO + VIDEO PREVIEW MODAL ==================== */
+window.openDishPreview = (itemId, startWithVideo = false) => {
+  const d = ck.menu.find((x) => x.item_id === itemId);
+  if (!d) return;
+  const gallery = d.gallery_images && d.gallery_images.length ? d.gallery_images : [d.image_url];
+  const inCartQty = (ck.cart?.items || []).find((i) => i.item_id === itemId)?.quantity || 1;
+
+  $("dishModalBadge").textContent = `${d.vendor_name} · ${d.category}`;
+  $("dishModalTitle").textContent = d.name;
+
+  const initialStage = startWithVideo && d.video_url
+    ? `<video src="${esc(d.video_url)}" poster="${esc(d.image_url)}" controls autoplay muted playsinline></video>`
+    : `<img src="${esc(d.image_url)}" alt="${esc(d.name)}" />`;
+
+  const thumbsHtml = [
+    ...gallery.map(
+      (img, i) => `
+      <button type="button" class="media-thumb ${!startWithVideo && i === 0 ? "active" : ""}" data-mtype="img" data-msrc="${esc(img)}">
+        <img src="${esc(img)}" alt="Photo ${i + 1}" />
+      </button>`
+    ),
+    ...(d.video_url
+      ? [`<button type="button" class="media-thumb ${startWithVideo ? "active" : ""}" data-mtype="vid" data-msrc="${esc(d.video_url)}" data-poster="${esc(d.image_url)}">▶ Watch Video</button>`]
+      : []),
+  ].join("");
+
+  $("dishModalBody").innerHTML = `
+    <div class="dish-detail-grid">
+      <div>
+        <div class="media-stage" id="dishMediaStage">${initialStage}</div>
+        <div class="media-thumbs" id="dishMediaThumbs">${thumbsHtml}</div>
+      </div>
+      <div>
+        <div style="display:flex;align-items:baseline;gap:8px;">
+          <strong class="mono" style="font-size:1.7rem;">${fmt(d.effective_price)}</strong>
+          ${d.discount_pct > 0 ? `<span class="muted mono" style="text-decoration:line-through;">${fmt(d.price)}</span><span class="badge badge-rose">Save ${d.discount_pct}%</span>` : ""}
+        </div>
+        <div class="muted-xs" style="margin-top:4px;">
+          👨‍🍳 <strong>${esc(d.vendor_name)}</strong> (${esc(d.vendor_city)}) · ★ ${d.vendor_rating} · 📍 ${d.distance_km ?? "—"} km · Est. ~${d.est_eta_mins} mins
+        </div>
+        <p style="margin-top:12px;font-size:0.9rem;color:var(--text-secondary);">${esc(d.description)}</p>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin:12px 0;">
+          <span class="badge badge-subtle">⏱ ${d.prep_mins}m prep</span>
+          <span class="badge badge-subtle">🍽️ ${esc(d.serving_size)}</span>
+          ${(d.dietary_tags || []).map((t) => `<span class="badge badge-emerald">${esc(t)}</span>`).join("")}
+        </div>
+        <div class="kitchen-group-box" style="margin:12px 0;">
+          <strong>🚚 Delivered Hot &amp; Tracked</strong>
+          <div class="muted-xs" style="margin-top:3px;">Mix &amp; match with dishes from other kitchens in one single cart via SkipTheDishes, Uber Eats, DoorDash, or CloudKitchen 24/7 Fleet.</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap;">
+          <div class="qty-stepper">
+            <button type="button" id="dmMinus">−</button>
+            <span id="dmQty">${inCartQty}</span>
+            <button type="button" id="dmPlus">+</button>
+          </div>
+          <button type="button" class="btn btn-primary" id="dmAddBtn">🍽️ Add to My Menu (${fmt(d.effective_price * inCartQty)})</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  $("dishMediaThumbs").querySelectorAll(".media-thumb").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $("dishMediaThumbs").querySelectorAll(".media-thumb").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      const stage = $("dishMediaStage");
+      if (btn.dataset.mtype === "vid") {
+        stage.innerHTML = `<video src="${esc(btn.dataset.msrc)}" poster="${esc(btn.dataset.poster)}" controls autoplay muted playsinline></video>`;
+      } else {
+        stage.innerHTML = `<img src="${esc(btn.dataset.msrc)}" alt="${esc(d.name)}" />`;
+      }
+    });
+  });
+
+  let qty = inCartQty;
+  const syncBtn = () => {
+    $("dmQty").textContent = String(qty);
+    $("dmAddBtn").textContent = `🍽️ Add to My Menu (${fmt(d.effective_price * qty)})`;
+  };
+  $("dmMinus").onclick = () => { qty = Math.max(1, qty - 1); syncBtn(); };
+  $("dmPlus").onclick = () => { qty = Math.min(20, qty + 1); syncBtn(); };
+  $("dmAddBtn").onclick = async () => {
+    await setCartQty(d.item_id, qty, false);
+    $("dishDetailModal").classList.add("hidden");
+  };
+
+  $("dishDetailModal").classList.remove("hidden");
+};
 
 window.addDishToCart = async (itemId, delta = 1) => {
   const existing = (ck.cart?.items || []).find((i) => i.item_id === itemId);
   const nextQty = (existing ? existing.quantity : 0) + delta;
-  await setCartQty(itemId, nextQty, true);
+  await setCartQty(itemId, nextQty, false);
 };
 
 window.setCartQty = async (itemId, qty, openDrawer = false) => {
@@ -230,16 +334,146 @@ window.setCartQty = async (itemId, qty, openDrawer = false) => {
       body: JSON.stringify({ user_id: ck.activeUserId, menu_item_id: itemId, quantity: Math.max(0, qty) }),
     });
     renderCart();
+    renderDishes();
     if (openDrawer) $("cartDrawer").classList.remove("hidden");
-    toast(qty > 0 ? "Cart updated with live multi-vendor ETA!" : "Removed from cart.");
+    toast(qty > 0 ? "Added to your Live Menu!" : "Removed from menu.");
   } catch (err) {
     toast(err.message, true);
   }
 };
 
+function computeLivePricing() {
+  const c = ck.cart;
+  if (!c || !c.items.length) return null;
+  const quote = c.routing.partner_quotes.find((q) => q.partner_id === ck.selectedPartnerId) || c.routing.partner_quotes[0];
+  const taxInfo = ck.meta?.regions?.[ck.region] || { rate: 0.13, label: "Ontario (13% HST)" };
+  const promoRule = ck.meta?.promo_codes?.[ck.promoCode];
+  const promoDisc = promoRule && c.subtotal >= promoRule.min_subtotal ? Number((c.subtotal * promoRule.pct / 100).toFixed(2)) : 0;
+  const totalDisc = Math.min(c.subtotal * 0.35, c.loyalty_discount_est + promoDisc);
+  const tipAmount = Number((c.subtotal * (ck.tipPct / 100)).toFixed(2));
+  const taxable = Math.max(0, c.subtotal - totalDisc + quote.delivery_fee);
+  const tax = Number((taxable * taxInfo.rate).toFixed(2));
+  const grand = Number((taxable + tax + tipAmount).toFixed(2));
+  return { quote, taxInfo, promoDisc, totalDisc, tipAmount, tax, grand };
+}
+
+function renderLiveMenuBuilder() {
+  const c = ck.cart;
+  if (!c) return;
+  const p = computeLivePricing();
+
+  if (!c.items.length || !p) {
+    $("builderSubMeta").textContent = "0 items · Tap + Add on any dish";
+    $("builderTotalBadge").textContent = "$0.00";
+    $("builderDeliveryPlan").innerHTML = "";
+    $("builderGroupedItems").innerHTML = `<div class="empty-box" style="padding:20px 12px;">Tap <strong>+ Add</strong> on dishes from one or multiple kitchens to build your custom menu and see live delivery ETA &amp; total!</div>`;
+    $("builderPartnerPicker").innerHTML = "";
+    $("builderTipSection").classList.add("hidden");
+    $("builderTotalsBox").innerHTML = "";
+    $("btnBuilderCheckout").disabled = true;
+    $("mobileMenuBar").classList.remove("has-items");
+    return;
+  }
+
+  const r = c.routing;
+  $("builderSubMeta").textContent = `${c.total_quantity} item(s) · ${r.vendor_count} kitchen(s) · Est. ${p.quote.eta_label}`;
+  $("builderTotalBadge").textContent = fmt(p.grand);
+
+  // Mobile sticky bar sync
+  $("mobileMenuBar").classList.add("has-items");
+  $("mobileMenuLeft").textContent = `🍽️ ${c.total_quantity} item(s) · ${r.vendor_count} kitchen(s) · ${p.quote.eta_label}`;
+  $("mobileMenuRight").textContent = `${fmt(p.grand)} · View & Pay →`;
+
+  // 1. Live Delivery Plan summary
+  $("builderDeliveryPlan").innerHTML = `
+    <div class="kitchen-group-box" style="background:${r.is_mix_and_match ? "var(--amber-bg)" : "var(--emerald-bg)"};border-color:${r.is_mix_and_match ? "var(--amber)" : "var(--emerald)"};">
+      <strong style="font-size:0.82rem;">${r.is_mix_and_match ? `🔀 Mix & Match (${r.vendor_count} Kitchens)` : `⚡ Express Delivery (${r.stop_breakdown[0]?.vendor_name})`}</strong>
+      <div class="muted-xs" style="margin-top:3px;color:var(--text-secondary);">
+        Via <strong>${esc(p.quote.short)}</strong> · Est. <strong>${esc(p.quote.eta_label)}</strong> (${r.parallel_prep_mins}m prep + ${r.total_route_km} km route)
+      </div>
+    </div>`;
+
+  // 2. Items Grouped By Kitchen ("What I chose & from where")
+  const byKitchen = {};
+  c.items.forEach((it) => {
+    if (!byKitchen[it.vendor_id]) byKitchen[it.vendor_id] = { name: it.vendor_name, items: [] };
+    byKitchen[it.vendor_id].items.push(it);
+  });
+
+  $("builderGroupedItems").innerHTML = Object.entries(byKitchen)
+    .map(([vid, grp]) => {
+      const stop = r.stop_breakdown.find((s) => s.vendor_id === vid);
+      return `
+        <div class="kitchen-group-box">
+          <div class="kitchen-group-head">
+            <strong>📍 ${esc(grp.name)}</strong>
+            <span class="muted-xs">${stop ? `${stop.distance_km} km · ${stop.prep_mins}m prep` : ""}</span>
+          </div>
+          ${grp.items
+            .map(
+              (i) => `
+              <div class="builder-line-item">
+                <div style="min-width:0;flex:1;">
+                  <div style="font-weight:600;line-height:1.25;">${esc(i.name)}</div>
+                  <div class="muted-xs mono">${fmt(i.unit_price)} ea</div>
+                </div>
+                <div class="qty-stepper">
+                  <button onclick="setCartQty('${esc(i.item_id)}', ${i.quantity - 1})">−</button>
+                  <span>${i.quantity}</span>
+                  <button onclick="setCartQty('${esc(i.item_id)}', ${i.quantity + 1})">+</button>
+                </div>
+                <strong class="mono" style="min-width:56px;text-align:right;">${fmt(i.line_total)}</strong>
+              </div>`
+            )
+            .join("")}
+        </div>`;
+    })
+    .join("");
+
+  // 3. Compact 1-Click Delivery Partner Picker
+  $("builderPartnerPicker").innerHTML = `
+    <div class="kitchen-group-box">
+      <strong style="font-size:0.8rem;display:block;margin-bottom:6px;">🚚 Choose Delivery Partner</strong>
+      <div style="display:flex;flex-direction:column;gap:5px;">
+        ${r.partner_quotes
+          .map(
+            (q) => `
+            <div class="partner-option ${ck.selectedPartnerId === q.partner_id ? "selected" : ""}" style="padding:7px 9px;" onclick="pickDeliveryPartner('${esc(q.partner_id)}')">
+              <div>
+                <strong style="font-size:0.79rem;">${esc(q.short)}</strong>
+                <span class="muted-xs"> · ${esc(q.eta_label)}</span>
+              </div>
+              <strong class="mono" style="font-size:0.8rem;">${q.delivery_fee === 0 ? "FREE" : fmt(q.delivery_fee)}</strong>
+            </div>`
+          )
+          .join("")}
+      </div>
+    </div>`;
+
+  // 4. Tip & Totals
+  $("builderTipSection").classList.remove("hidden");
+  $("builderTipAmtLabel").textContent = fmt(p.tipAmount);
+  document.querySelectorAll("#builderTipPills .tip-pill").forEach((b) => {
+    b.classList.toggle("active", Number(b.dataset.tipPct) === ck.tipPct);
+  });
+
+  $("builderTotalsBox").innerHTML = `
+    <div style="display:flex;justify-content:space-between;font-size:0.8rem;"><span>Food Subtotal</span><span class="mono">${fmt(c.subtotal)}</span></div>
+    ${p.totalDisc > 0 ? `<div style="display:flex;justify-content:space-between;font-size:0.8rem;" class="text-emerald"><span>Savings / Promo</span><span class="mono">-${fmt(p.totalDisc)}</span></div>` : ""}
+    <div style="display:flex;justify-content:space-between;font-size:0.8rem;"><span>Delivery (${esc(p.quote.short)})</span><span class="mono">${p.quote.delivery_fee === 0 ? "FREE" : fmt(p.quote.delivery_fee)}</span></div>
+    <div style="display:flex;justify-content:space-between;font-size:0.8rem;"><span>Tax + Tip (${ck.tipPct}%)</span><span class="mono">${fmt(p.tax + p.tipAmount)}</span></div>
+    <div style="display:flex;justify-content:space-between;font-size:0.98rem;font-weight:800;padding-top:6px;border-top:1px solid var(--border);">
+      <span>Grand Total</span><span class="mono text-emerald">${fmt(p.grand)}</span>
+    </div>`;
+
+  $("btnBuilderCheckout").disabled = false;
+  $("btnBuilderCheckout").textContent = `🔒 Order & Pay ${fmt(p.grand)} →`;
+}
+
 function renderCart() {
   const c = ck.cart;
   if (!c) return;
+  renderLiveMenuBuilder();
   $("cartCountBadge").textContent = String(c.total_quantity || 0);
   $("cartMetaText").textContent = `${c.total_quantity} item(s) across ${c.routing.vendor_count} kitchen(s)`;
   $("cartSubtotalVal").textContent = fmt(c.subtotal);
@@ -491,22 +725,37 @@ function bindEvents() {
   $("btnClearVendorFilter").addEventListener("click", () => { ck.selectedVendorId = null; renderVendors(); refreshMenuOnly(); });
 
   $("btnOpenCart").addEventListener("click", () => $("cartDrawer").classList.remove("hidden"));
+  $("mobileMenuBar").addEventListener("click", () => $("cartDrawer").classList.remove("hidden"));
   $("btnOpenCatering").addEventListener("click", () => $("cateringModal").classList.remove("hidden"));
   $("btnOpenProfile").addEventListener("click", openProfileModal);
   $("btnToggleNewUser").addEventListener("click", () => $("newUserForm").classList.toggle("hidden"));
 
+  document.querySelectorAll("#builderTipPills .tip-pill").forEach((b) => {
+    b.addEventListener("click", () => {
+      ck.tipPct = Number(b.dataset.tipPct);
+      renderLiveMenuBuilder();
+    });
+  });
+
+  $("btnApplyBuilderPromo").addEventListener("click", () => {
+    ck.promoCode = $("builderPromoInput").value.trim().toUpperCase();
+    renderLiveMenuBuilder();
+    toast(ck.promoCode && ck.meta?.promo_codes?.[ck.promoCode] ? `Promo ${ck.promoCode} applied!` : "Checked promo code (try WELCOME10 or PARTY15).");
+  });
+
   document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => $(b.dataset.close).classList.add("hidden")));
-  ["cartDrawer", "checkoutModal", "cateringModal", "profileModal"].forEach((id) => {
+  ["cartDrawer", "checkoutModal", "cateringModal", "profileModal", "dishDetailModal"].forEach((id) => {
     $(id).addEventListener("click", (e) => { if (e.target.id === id) $(id).classList.add("hidden"); });
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      ["cartDrawer", "checkoutModal", "cateringModal", "profileModal"].forEach((id) => $(id).classList.add("hidden"));
+      ["cartDrawer", "checkoutModal", "cateringModal", "profileModal", "dishDetailModal"].forEach((id) => $(id).classList.add("hidden"));
     }
   });
 
-  $("btnProceedCheckout").addEventListener("click", () => {
+  const openCheckoutFlow = () => {
     const u = activeUser();
+    const p = computeLivePricing();
     if (u) {
       $("chkName").value = u.name;
       $("chkEmail").value = u.email;
@@ -514,10 +763,15 @@ function bindEvents() {
       $("chkCity").value = u.city;
       $("chkRegion").value = u.region;
     }
+    if (p) $("chkTip").value = p.tipAmount.toFixed(2);
+    if (ck.promoCode) $("chkPromo").value = ck.promoCode;
     $("cartDrawer").classList.add("hidden");
     updateCheckoutBreakdown();
     $("checkoutModal").classList.remove("hidden");
-  });
+  };
+
+  $("btnProceedCheckout").addEventListener("click", openCheckoutFlow);
+  $("btnBuilderCheckout").addEventListener("click", openCheckoutFlow);
 
   ["chkRegion", "chkPromo", "chkTip"].forEach((id) => $(id).addEventListener("input", updateCheckoutBreakdown));
 

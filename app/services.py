@@ -16,7 +16,7 @@ from app.config import (
 )
 from app.db import MongoStore, utc_now_iso
 from app.geo import compute_multi_vendor_eta_and_quotes, google_maps_url, haversine_km
-from app.media_library import resolve_dish_image
+from app.media_library import resolve_dish_image, resolve_dish_media
 
 
 def round2(v: float) -> float:
@@ -225,7 +225,7 @@ class CloudKitchenService:
             raise ValueError(f"Vendor '{payload['vendor_id']}' not found.")
 
         now = utc_now_iso()
-        img_url, img_source = resolve_dish_image(payload["name"], payload["category"], payload.get("image_url"))
+        media = resolve_dish_media(payload["name"], payload["category"], payload.get("image_url"), payload.get("video_url"))
         price = round2(float(payload["price"]))
         disc = round2(float(payload.get("discount_pct", 0.0)))
         eff_price = round2(price * (1.0 - disc / 100.0))
@@ -240,8 +240,11 @@ class CloudKitchenService:
             "discount_pct": disc,
             "effective_price": eff_price,
             "prep_mins": int(payload.get("prep_mins", 20)),
-            "image_url": img_url,
-            "image_source": img_source,
+            "image_url": media["image_url"],
+            "gallery_images": media["gallery_images"],
+            "image_source": media["image_source"],
+            "video_url": media["video_url"],
+            "video_source": media["video_source"],
             "dietary_tags": payload.get("dietary_tags") or [],
             "is_frozen_uncooked": bool(payload.get("is_frozen_uncooked", False)),
             "is_catering_available": bool(payload.get("is_catering_available", False)),

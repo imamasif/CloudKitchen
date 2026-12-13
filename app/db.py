@@ -10,7 +10,7 @@ from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
 from app.config import DEFAULT_PLATFORM_SETTINGS, MONGO_DB_NAME, MONGO_URI
-from app.media_library import resolve_dish_image
+from app.media_library import resolve_dish_media
 
 
 def utc_now_iso() -> str:
@@ -70,6 +70,19 @@ class MongoStore:
             self.db.settings.insert_one({"_id": "global", **DEFAULT_PLATFORM_SETTINGS, "updated_at": utc_now_iso()})
 
         if self.db.vendors.count_documents({}) > 0:
+            # Backfill video_url & gallery_images onto existing MongoDB menu_items if upgraded from v1.0.0
+            for item in self.db.menu_items.find({"video_url": {"$exists": False}}):
+                media = resolve_dish_media(item["name"], item["category"], item.get("image_url", ""))
+                self.db.menu_items.update_one(
+                    {"_id": item["_id"]},
+                    {
+                        "$set": {
+                            "gallery_images": media["gallery_images"],
+                            "video_url": media["video_url"],
+                            "video_source": media["video_source"],
+                        }
+                    },
+                )
             return
 
         now_dt = datetime.now(timezone.utc).replace(microsecond=0)
@@ -333,7 +346,7 @@ class MongoStore:
             item_id, vendor_id, name, cat, desc, price, disc, prep, img_raw, tags,
             frozen, catering, is_24_7, serving,
         ) in raw_items:
-            img_url, img_source = resolve_dish_image(name, cat, img_raw)
+            media = resolve_dish_media(name, cat, img_raw)
             eff_price = round(price * (1.0 - disc / 100.0), 2)
             menu_docs.append(
                 {
@@ -346,8 +359,11 @@ class MongoStore:
                     "discount_pct": disc,
                     "effective_price": eff_price,
                     "prep_mins": prep,
-                    "image_url": img_url,
-                    "image_source": img_source,
+                    "image_url": media["image_url"],
+                    "gallery_images": media["gallery_images"],
+                    "image_source": media["image_source"],
+                    "video_url": media["video_url"],
+                    "video_source": media["video_source"],
                     "dietary_tags": tags,
                     "is_frozen_uncooked": frozen,
                     "is_catering_available": catering,

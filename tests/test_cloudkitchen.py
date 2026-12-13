@@ -96,6 +96,8 @@ def test_vendor_registration_builtin_photo_and_admin_revocation(client: TestClie
     assert dish_res.status_code == 201
     dish = dish_res.json()
     assert dish["image_source"] == "builtin_studio"
+    assert dish["video_url"].startswith("https://")
+    assert len(dish["gallery_images"]) >= 1
     assert dish["effective_price"] == 23.40
 
     # Verify dish is visible on customer menu

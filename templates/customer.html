@@ -88,17 +88,83 @@
     <!-- Category Pills -->
     <div id="categoryPills" class="cat-scroll"></div>
 
-    <!-- Menu Items Grid -->
-    <div class="card-head">
+    <!-- Split Workspace: Dish Discovery Grid (Left) + Live Always-Visible Menu Builder & Delivery Plan (Right) -->
+    <div class="menu-builder-layout">
       <div>
-        <h2 id="menuSectionHeading">🔥 Dishes Ready for Delivery &amp; Catering</h2>
-        <p id="menuCountMeta" class="muted">Loading dishes...</p>
+        <div class="card-head">
+          <div>
+            <h2 id="menuSectionHeading">🔥 Dishes Ready for Delivery &amp; Catering</h2>
+            <p id="menuCountMeta" class="muted">Tap any dish photo to watch video &amp; details, or tap + to add straight into your live menu.</p>
+          </div>
+        </div>
+        <section id="dishGrid" class="dish-grid"></section>
       </div>
+
+      <!-- Always-Visible Sticky Live Menu Builder Sidebar (Desktop/Laptop) -->
+      <aside class="card live-builder-sidebar" aria-label="Live Menu Builder">
+        <div class="builder-head">
+          <div>
+            <h3 style="font-size:1rem;font-weight:800;">🍽️ My Live Menu &amp; Delivery Plan</h3>
+            <p id="builderSubMeta" class="muted-xs">0 items · Pick dishes on the left</p>
+          </div>
+          <span id="builderTotalBadge" class="badge badge-emerald mono">$0.00</span>
+        </div>
+
+        <div class="builder-scroll">
+          <div id="builderDeliveryPlan"></div>
+          <div id="builderGroupedItems"></div>
+          <div id="builderPartnerPicker"></div>
+
+          <!-- 1-Tap Easy Tip & Promo -->
+          <div id="builderTipSection" class="kitchen-group-box hidden">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <strong style="font-size:0.8rem;">💚 Easy Driver Tip</strong>
+              <span id="builderTipAmtLabel" class="mono text-emerald" style="font-size:0.8rem;font-weight:700;">$0.00</span>
+            </div>
+            <div class="tip-pills" id="builderTipPills">
+              <button type="button" class="tip-pill" data-tip-pct="0">No Tip</button>
+              <button type="button" class="tip-pill" data-tip-pct="10">10%</button>
+              <button type="button" class="tip-pill active" data-tip-pct="15">15%</button>
+              <button type="button" class="tip-pill" data-tip-pct="20">20%</button>
+            </div>
+            <div style="display:flex;gap:6px;margin-top:8px;">
+              <input type="text" id="builderPromoInput" placeholder="Promo: WELCOME10 / PARTY15" style="flex:1;padding:6px 9px;font-size:0.78rem;" />
+              <button type="button" class="btn btn-outline btn-xs" id="btnApplyBuilderPromo">Apply</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="builder-footer">
+          <div id="builderTotalsBox"></div>
+          <button class="btn btn-emerald btn-block" id="btnBuilderCheckout" disabled>
+            🔒 Complete Order &amp; Pay →
+          </button>
+        </div>
+      </aside>
     </div>
-    <section id="dishGrid" class="dish-grid"></section>
   </main>
 
+  <!-- Sticky Mobile Bottom Menu Bar (appears automatically on phones/tablets when items are in cart) -->
+  <button id="mobileMenuBar" class="mobile-menu-bar" type="button">
+    <span id="mobileMenuLeft">🍽️ My Menu (0 items)</span>
+    <span id="mobileMenuRight" class="mono">$0.00 · View &amp; Pay →</span>
+  </button>
+
   <div id="toast" class="toast hidden"></div>
+
+  <!-- ==================== MODAL: DISH PHOTO + VIDEO PREVIEW ==================== -->
+  <div id="dishDetailModal" class="modal-backdrop hidden">
+    <div class="modal-card" style="max-width:880px;">
+      <div class="modal-head">
+        <div>
+          <span id="dishModalBadge" class="badge badge-primary">Kitchen · Category</span>
+          <h2 id="dishModalTitle" style="margin-top:5px;">Dish Name</h2>
+        </div>
+        <button class="btn btn-outline btn-sm" data-close="dishDetailModal">✕</button>
+      </div>
+      <div id="dishModalBody" class="modal-body"></div>
+    </div>
+  </div>
 
   <!-- ==================== SLIDE-OVER DRAWER: MULTI-VENDOR CART & DELIVERY PARTNER SELECTOR ==================== -->
   <div id="cartDrawer" class="drawer-backdrop hidden">
