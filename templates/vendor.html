@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="night">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CloudKitchen — Company / Kitchen Vendor Manager Portal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/common.css" />
+</head>
+<body>
+  <header class="portal-header">
+    <div class="header-inner">
+      <a href="/vendor" class="brand-link">
+        <div class="brand-mark">👨‍🍳</div>
+        <div>
+          <strong>CloudKitchen Partner Studio</strong>
+          <span>Home Chefs · Restaurants · Bakeries · Caterers</span>
+        </div>
+      </a>
+
+      <nav class="portal-nav">
+        <a href="/">🍽️ Order Food &amp; Catering</a>
+        <a href="/vendor" class="active">👨‍🍳 Company / Vendor Manager</a>
+        <a href="/admin">🛡️ Admin Control Center</a>
+      </nav>
+
+      <div class="header-tools">
+        <select id="vendorSelector" title="Select Active Kitchen"></select>
+        <div class="m-segmented">
+          <button class="seg-btn" data-theme-choice="white">☀️</button>
+          <button class="seg-btn active" data-theme-choice="night">🌙</button>
+          <button class="seg-btn" data-theme-choice="black">⚫</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Vendor KPI Header -->
+    <div class="kpi-grid" id="vendorKpis"></div>
+
+    <!-- Tabs -->
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="menu">🍽️ Menu &amp; Dish Manager</button>
+      <button class="tab-btn" data-tab="orders">🚚 Live Orders &amp; Payouts</button>
+      <button class="tab-btn" data-tab="catering">🎉 Catering Pre-Bookings</button>
+      <button class="tab-btn" data-tab="feedback">⭐ Reviews &amp; Learning Insights</button>
+      <button class="tab-btn" data-tab="register">➕ Register New Kitchen / Business</button>
+    </div>
+
+    <!-- TAB 1: MENU MANAGER -->
+    <section id="tab-menu" class="tab-panel active">
+      <div class="grid-vendor-split">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>Add New Dish to Menu</h3>
+              <p class="muted">Leave photo URL blank to auto-assign a crisp Built-in Studio Food Photo!</p>
+            </div>
+          </div>
+          <form id="addDishForm" class="form-grid">
+            <div class="field full-span">
+              <label for="dishName">Dish Name</label>
+              <input type="text" id="dishName" placeholder="e.g. Charcoal Malai Boti Tikka or Frozen Chicken Samosas (24 pcs)" required />
+            </div>
+            <div class="field">
+              <label for="dishCategory">Food Category</label>
+              <select id="dishCategory" required></select>
+            </div>
+            <div class="field">
+              <label for="dishServing">Serving Size</label>
+              <input type="text" id="dishServing" value="1 platter" />
+            </div>
+            <div class="field">
+              <label for="dishPrice">Price (CAD $)</label>
+              <input type="number" id="dishPrice" step="0.01" min="1" placeholder="18.99" required />
+            </div>
+            <div class="field">
+              <label for="dishDiscount">Discount (%)</label>
+              <input type="number" id="dishDiscount" step="1" min="0" max="50" value="0" />
+            </div>
+            <div class="field">
+              <label for="dishPrep">Prep Time (Minutes)</label>
+              <input type="number" id="dishPrep" min="5" max="180" value="20" required />
+            </div>
+            <div class="field">
+              <label for="dishTags">Dietary Tags (comma-separated)</label>
+              <input type="text" id="dishTags" value="Halal, Freshly Made" />
+            </div>
+            <div class="field full-span">
+              <label for="dishImage">Food Photo URL (Optional — Built-in Studio Photo used if blank!)</label>
+              <input type="text" id="dishImage" placeholder="Leave blank for automatic studio food photo, or paste https://..." />
+            </div>
+            <div class="field full-span">
+              <label for="dishDesc">Description</label>
+              <input type="text" id="dishDesc" placeholder="Ingredients, spice level, heating instructions..." />
+            </div>
+            <div class="full-span" style="display:flex;gap:14px;flex-wrap:wrap;">
+              <label class="check-inline"><input type="checkbox" id="dishFrozen" /> ❄️ Frozen Uncooked</label>
+              <label class="check-inline"><input type="checkbox" id="dishCatering" checked /> 🎉 Catering Eligible</label>
+              <label class="check-inline"><input type="checkbox" id="dish247" /> 🌙 24/7 Available</label>
+            </div>
+            <div class="full-span">
+              <button type="submit" class="btn btn-primary btn-block">➕ Publish Dish to Live Menu</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3>Published Dishes (<span id="vendorDishCount">0</span>)</h3>
+              <p class="muted">Toggle availability or update pricing anytime.</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Dish &amp; Photo</th>
+                  <th>Category</th>
+                  <th>Price</th>
+                  <th>Prep</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="vendorMenuBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: LIVE ORDERS & PAYOUTS -->
+    <section id="tab-orders" class="tab-panel">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3>Incoming Orders, Multi-Vendor Dispatch &amp; Kitchen Payouts</h3>
+            <p class="muted">Update kitchen progress — courier teams (SkipTheDishes / Uber Eats / DoorDash / CK Fleet) sync automatically.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Order #</th>
+                <th>Items for Your Kitchen</th>
+                <th>Customer &amp; Courier</th>
+                <th>Gross Food</th>
+                <th>Platform Cut</th>
+                <th>Your Payout</th>
+                <th>Status</th>
+                <th>Kitchen Actions</th>
+              </tr>
+            </thead>
+            <tbody id="vendorOrdersBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: CATERING PRE-BOOKINGS -->
+    <section id="tab-catering" class="tab-panel">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3>Advance Catering, Buffet &amp; Frozen Bulk Pre-Bookings</h3>
+            <p class="muted">Confirm event schedules and track deposits &amp; payouts.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Booking #</th>
+                <th>Event &amp; Date</th>
+                <th>Guests &amp; Style</th>
+                <th>Customer &amp; Venue</th>
+                <th>Your Payout</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="vendorCateringBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: FEEDBACK & LEARNING -->
+    <section id="tab-feedback" class="tab-panel">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h3>⭐ Customer Ratings &amp; Remarks</h3></div>
+          <div id="vendorReviewsList"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>🧠 Platform Continuous Learning &amp; Best Practices</h3></div>
+          <div id="vendorLearningList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: REGISTER NEW KITCHEN / HOME CHEF -->
+    <section id="tab-register" class="tab-panel">
+      <div class="card" style="max-width:860px;">
+        <div class="card-head">
+          <div>
+            <h3>➕ Register Your Kitchen, Home Chef Service, Bakery, Paan Shop or Catering Business</h3>
+            <p class="muted">Connect instantly to customers across Canada &amp; USA plus SkipTheDishes, Uber Eats, DoorDash &amp; CloudKitchen 24/7 Fleet.</p>
+          </div>
+        </div>
+        <form id="registerVendorForm" class="form-grid">
+          <div class="field"><label>Kitchen / Business Name</label><input type="text" id="regName" placeholder="e.g. Karachi Biryani & Frozen House" required /></div>
+          <div class="field"><label>Business Type</label><select id="regType" required></select></div>
+          <div class="field"><label>Owner / Chef Name</label><input type="text" id="regOwner" required /></div>
+          <div class="field"><label>Business Email</label><input type="email" id="regEmail" required /></div>
+          <div class="field"><label>Phone</label><input type="text" id="regPhone" placeholder="416-555-0199" /></div>
+          <div class="field"><label>Agreed Platform Commission (%)</label><input type="number" id="regComm" step="0.5" min="5" max="30" value="14" required /></div>
+          <div class="field full-span"><label>Kitchen Street Address</label><input type="text" id="regAddr" placeholder="410 Dundas St W, Toronto, ON" required /></div>
+          <div class="field"><label>City</label><input type="text" id="regCity" value="Toronto" required /></div>
+          <div class="field"><label>Province / State</label><select id="regRegion"></select></div>
+          <div class="field"><label>Google Latitude</label><input type="number" id="regLat" step="0.0001" value="43.6540" required /></div>
+          <div class="field"><label>Google Longitude</label><input type="number" id="regLng" step="0.0001" value="-79.3945" required /></div>
+          <div class="field full-span"><label>Schedule / Operating Hours</label><input type="text" id="regSchedule" value="Open 24/7 (Delivery & Pre-Booking)" /></div>
+          <div class="field full-span"><label>Kitchen Story / Bio</label><input type="text" id="regBio" placeholder="Family recipes, 100% Halal, fresh daily + frozen party boxes..." /></div>
+          <div class="full-span" style="display:flex;gap:16px;flex-wrap:wrap;">
+            <label class="check-inline"><input type="checkbox" id="reg247" checked /> 🌙 24/7 Operations</label>
+            <label class="check-inline"><input type="checkbox" id="regCatering" checked /> 🎉 Supports Catering &amp; Buffets</label>
+            <label class="check-inline"><input type="checkbox" id="regFrozen" checked /> ❄️ Supports Frozen Uncooked Bulk</label>
+          </div>
+          <div class="full-span">
+            <button type="submit" class="btn btn-emerald btn-block">🚀 Register Business &amp; Go Live</button>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/vendor.js"></script>
+</body>
+</html>

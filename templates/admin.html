@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="night">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CloudKitchen — Admin Control Center, Vendor Governance &amp; Profit Reports</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="/static/common.css" />
+</head>
+<body>
+  <header class="portal-header">
+    <div class="header-inner">
+      <a href="/admin" class="brand-link">
+        <div class="brand-mark">🛡️</div>
+        <div>
+          <strong>CloudKitchen Admin OS</strong>
+          <span id="dbBackendLabel">MongoDB · End-to-End Governance &amp; P&amp;L</span>
+        </div>
+      </a>
+
+      <nav class="portal-nav">
+        <a href="/">🍽️ Order Food &amp; Catering</a>
+        <a href="/vendor">👨‍🍳 Company / Vendor Manager</a>
+        <a href="/admin" class="active">🛡️ Admin Control Center</a>
+      </nav>
+
+      <div class="header-tools">
+        <a href="/api/admin/reports/ledger.csv" class="btn btn-emerald btn-sm" download>⬇️ Export Full Ledger CSV</a>
+        <div class="m-segmented">
+          <button class="seg-btn" data-theme-choice="white">☀️</button>
+          <button class="seg-btn active" data-theme-choice="night">🌙</button>
+          <button class="seg-btn" data-theme-choice="black">⚫</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Executive KPI Strip -->
+    <div class="kpi-grid" id="adminKpis"></div>
+
+    <!-- Admin Tabs -->
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="reports">📊 Profit Margin &amp; Earnings Reports</button>
+      <button class="tab-btn" data-tab="vendors">👨‍🍳 Vendor Governance &amp; Revocation</button>
+      <button class="tab-btn" data-tab="orders">🧾 Full Order Split &amp; Trace Ledger</button>
+      <button class="tab-btn" data-tab="disputes">🛡️ Disputes, Refunds &amp; Service Guarantee</button>
+      <button class="tab-btn" data-tab="learning">🧠 Continuous Learning &amp; Reviews</button>
+    </div>
+
+    <!-- TAB 1: EXECUTIVE REPORTS -->
+    <section id="tab-reports" class="tab-panel active">
+      <div class="grid-2" style="margin-bottom:16px;">
+        <div class="card">
+          <div class="card-head"><h3>Daily GMV, Vendor Payouts &amp; Platform Profit</h3></div>
+          <div class="chart-box"><canvas id="chartDaily"></canvas></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Delivery Team Business Share (Skip / Uber / DoorDash / Fleet)</h3></div>
+          <div class="chart-box"><canvas id="chartDelivery"></canvas></div>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h3>Revenue by Food Category</h3></div>
+          <div class="chart-box"><canvas id="chartCategories"></canvas></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Vendor Financial Settlement Leaderboard</h3></div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Kitchen</th><th>Orders</th><th>Gross Food</th><th>Platform Cut</th><th>Vendor Payout</th></tr></thead>
+              <tbody id="vendorLeaderboardBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: VENDOR GOVERNANCE & REVOCATION -->
+    <section id="tab-vendors" class="tab-panel">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3>Vendor Quality Control, Commission Rates &amp; Revocation Desk</h3>
+            <p class="muted">Revoke or suspend any kitchen immediately based on customer remarks, complaints, or SLA issues — revoked vendors vanish from customer menus instantly.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Kitchen &amp; Owner</th>
+                <th>Type &amp; GPS Location</th>
+                <th>Rating / Complaints</th>
+                <th>Commission</th>
+                <th>Status</th>
+                <th>Governance Actions</th>
+              </tr>
+            </thead>
+            <tbody id="adminVendorsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: FULL ORDER SPLIT & TRACE LEDGER -->
+    <section id="tab-orders" class="tab-panel">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3>Crystal-Clear End-to-End Money Split &amp; Order Trace</h3>
+            <p class="muted">Trace every order from customer payment → platform commission cut → each vendor's payout → delivery team payout → GST/HST tax → refunds.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Order #</th>
+                <th>Customer &amp; Delivery</th>
+                <th>Grand Total</th>
+                <th>Platform Cut</th>
+                <th>Vendor Payout(s)</th>
+                <th>Delivery Pay</th>
+                <th>Tax / Refund</th>
+                <th>Status</th>
+                <th>Trace</th>
+              </tr>
+            </thead>
+            <tbody id="adminOrdersBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: DISPUTES & GUARANTEED SERVICE -->
+    <section id="tab-disputes" class="tab-panel">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3>Returns, Misjudged Food, Delays &amp; Payment Disputes Desk</h3>
+            <p class="muted">Resolve issues with guaranteed refunds or loyalty vouchers — every resolution automatically logs a Continuous Learning lesson for partner kitchens.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Ticket / Order</th>
+                <th>Customer &amp; Kitchen</th>
+                <th>Issue Type &amp; Description</th>
+                <th>Requested</th>
+                <th>Status / Refund</th>
+                <th>Guarantee Actions</th>
+              </tr>
+            </thead>
+            <tbody id="adminDisputesBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: CONTINUOUS LEARNING & CUSTOMER REMARKS -->
+    <section id="tab-learning" class="tab-panel">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h3>🧠 Automated Continuous Learning Log</h3></div>
+          <div id="adminLearningList"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>💬 All Customer Remarks &amp; Kitchen Ratings</h3></div>
+          <div id="adminReviewsList"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Order Trace Modal -->
+  <div id="traceModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3 id="traceTitle">Order Trace</h3>
+          <p id="traceSub" class="muted"></p>
+        </div>
+        <button class="btn btn-outline btn-sm" id="btnCloseTrace">✕</button>
+      </div>
+      <div id="traceBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/admin.js"></script>
+</body>
+</html>

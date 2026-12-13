@@ -1,0 +1,238 @@
+"""End-to-end automated test suite for CloudKitchen (MongoDB-backed multi-vendor food & catering platform)."""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.geo import compute_multi_vendor_eta_and_quotes, haversine_km
+from app.main import create_app
+from app.media_library import resolve_dish_image
+
+
+@pytest.fixture()
+def client() -> TestClient:
+    app = create_app(use_mock_db=True, db_name="cloudkitchen_pytest")
+    return TestClient(app)
+
+
+def test_geo_distance_and_mix_and_match_eta() -> None:
+    d_zero = haversine_km(43.6532, -79.3832, 43.6532, -79.3832)
+    assert d_zero == 0.0
+    d_sauga = haversine_km(43.6532, -79.3832, 43.5890, -79.6441)
+    assert 20.0 < d_sauga < 35.0
+
+    eta = compute_multi_vendor_eta_and_quotes(
+        customer_lat=43.6532,
+        customer_lng=-79.3832,
+        vendor_stops=[
+            {"vendor_id": "V1", "name": "Lahori BBQ", "lat": 43.6612, "lng": -79.3694, "max_prep_mins": 20, "item_count": 2},
+            {"vendor_id": "V2", "name": "Royal Paan", "lat": 43.6724, "lng": -79.3228, "max_prep_mins": 8, "item_count": 1},
+        ],
+    )
+    assert eta["is_mix_and_match"] is True
+    assert eta["vendor_count"] == 2
+    assert eta["parallel_prep_mins"] == 20
+    assert eta["handoff_mins"] == 5
+    assert len(eta["partner_quotes"]) == 5
+    partner_ids = {q["partner_id"] for q in eta["partner_quotes"]}
+    assert {"skip_the_dishes", "uber_eats", "doordash_drive", "cloudkitchen_fleet", "self_pickup"} == partner_ids
+
+
+def test_builtin_studio_food_photo_fallback() -> None:
+    img, src = resolve_dish_image("Homemade Beef Seekh Kabab", "BBQ & Charcoal Grill", "")
+    assert src == "builtin_studio"
+    assert img.startswith("https://")
+
+    img2, src2 = resolve_dish_image("Custom Dish", "Bakery & Cakes", "https://cdn.example.ca/cake.jpg")
+    assert src2 == "vendor_uploaded"
+    assert img2 == "https://cdn.example.ca/cake.jpg"
+
+
+def test_all_three_portals_render_ok(client: TestClient) -> None:
+    for path in ("/", "/vendor", "/admin"):
+        r = client.get(path)
+        assert r.status_code == 200
+        assert "CloudKitchen" in r.text
+
+
+def test_vendor_registration_builtin_photo_and_admin_revocation(client: TestClient) -> None:
+    v_res = client.post(
+        "/api/vendors",
+        json={
+            "name": "Karachi Home Kitchen & Frozen Treats",
+            "owner_name": "Sana Mirza",
+            "owner_email": "sana@karachihome.ca",
+            "business_type": "Home Kitchen / Private Chef",
+            "city": "Toronto",
+            "region": "ON",
+            "address": "300 Dundas St W, Toronto, ON",
+            "lat": 43.6542,
+            "lng": -79.3910,
+            "is_24_7": True,
+            "supports_frozen_bulk": True,
+            "commission_pct": 14.0,
+        },
+    )
+    assert v_res.status_code == 201
+    vendor = v_res.json()
+    vid = vendor["vendor_id"]
+
+    # Add dish WITHOUT a photo -> Built-in Studio Photo must auto-assign
+    dish_res = client.post(
+        "/api/menu",
+        json={
+            "vendor_id": vid,
+            "name": "Frozen Uncooked Chicken Spring Rolls (30 pcs)",
+            "category": "Frozen Uncooked (Catering/Home)",
+            "price": 26.00,
+            "discount_pct": 10.0,
+            "prep_mins": 10,
+            "image_url": "",
+            "is_frozen_uncooked": True,
+            "is_catering_available": True,
+        },
+    )
+    assert dish_res.status_code == 201
+    dish = dish_res.json()
+    assert dish["image_source"] == "builtin_studio"
+    assert dish["effective_price"] == 23.40
+
+    # Verify dish is visible on customer menu
+    menu_before = client.get(f"/api/menu?vendor_id={vid}").json()
+    assert len(menu_before) == 1
+
+    # Admin revokes vendor based on remarks -> immediately hidden from customer storefront!
+    rev = client.patch(
+        f"/api/admin/vendors/{vid}/governance",
+        json={"status": "REVOKED", "reason": "Repeated customer quality remarks"},
+    )
+    assert rev.status_code == 200
+    assert rev.json()["status"] == "REVOKED"
+
+    menu_after = client.get(f"/api/menu?vendor_id={vid}").json()
+    assert len(menu_after) == 0
+
+
+def test_mix_and_match_multi_vendor_checkout_split_and_loyalty(client: TestClient) -> None:
+    # Add BBQ from Lahori BBQ (VND-LAHORI-BBQ) + Paan from Royal Paan (VND-ROYAL-PAAN)
+    c1 = client.put("/api/cart?lat=43.6532&lng=-79.3832", json={"user_id": "USR-1002", "menu_item_id": "ITM-001", "quantity": 2}).json()
+    assert c1["routing"]["vendor_count"] == 1
+    c2 = client.put("/api/cart?lat=43.6532&lng=-79.3832", json={"user_id": "USR-1002", "menu_item_id": "ITM-008", "quantity": 1}).json()
+    assert c2["routing"]["is_mix_and_match"] is True
+    assert c2["routing"]["vendor_count"] == 2
+
+    chk = client.post(
+        "/api/checkout",
+        json={
+            "user_id": "USR-1002",
+            "customer_name": "David Tremblay",
+            "customer_email": "david.tremblay@example.ca",
+            "delivery_address": "100 King St W, Toronto, ON",
+            "city": "Toronto",
+            "region": "ON",
+            "customer_lat": 43.6532,
+            "customer_lng": -79.3832,
+            "delivery_partner_id": "skip_the_dishes",
+            "tip_amount": 6.00,
+            "promo_code": "WELCOME10",
+            "card_brand": "Visa",
+            "card_last4": "4242",
+        },
+    )
+    assert chk.status_code == 201
+    order = chk.json()
+    assert order["is_mix_and_match"] is True
+    assert len(order["vendor_splits"]) == 2
+    assert order["delivery_partner_id"] == "skip_the_dishes"
+    assert order["tax_amount"] > 0
+    assert order["platform_commission_total"] > 0
+    assert order["vendor_payout_total"] > 0
+    assert order["delivery_payout_total"] == round(order["delivery_fee"] + 6.0, 2)
+
+    # Cart must be cleared after checkout
+    empty = client.get("/api/cart?user_id=USR-1002").json()
+    assert empty["total_quantity"] == 0
+
+    # Advance kitchen order status -> DELIVERED
+    st = client.post(f"/api/orders/{order['order_number']}/status", json={"status": "DELIVERED", "actor": "SkipTheDishes"})
+    assert st.status_code == 200
+    assert st.json()["status"] == "DELIVERED"
+
+
+def test_catering_prebooking_dispute_resolution_learning_and_csv_report(client: TestClient) -> None:
+    # 1. Pre-book catering with 30% deposit
+    cat = client.post(
+        "/api/catering",
+        json={
+            "user_id": "USR-1001",
+            "vendor_id": "VND-GRAND-CATERING",
+            "customer_name": "Zainab Malik",
+            "customer_email": "zainab.malik@example.ca",
+            "event_type": "Eid Family Dinner",
+            "service_style": "Frozen Uncooked Bulk",
+            "event_date": "2026-12-28",
+            "event_time": "17:00",
+            "guest_count": 40,
+            "venue_address": "120 Adelaide St W, Toronto, ON",
+            "region": "ON",
+            "selected_dishes": ["Frozen Samosas", "Frozen Shami Kabab"],
+            "pay_mode": "DEPOSIT_30",
+        },
+    )
+    assert cat.status_code == 201
+    booking = cat.json()
+    assert booking["status"] == "PRE_BOOKED"
+    assert booking["amount_paid_now"] < booking["total_amount"]
+    assert booking["platform_cut"] > 0
+
+    # 2. Submit customer review & open a misjudged food dispute
+    rev = client.post(
+        "/api/reviews",
+        json={
+            "order_id": "CK-ORD-5001",
+            "vendor_id": "VND-LAHORI-BBQ",
+            "user_id": "USR-1001",
+            "customer_name": "Zainab Malik",
+            "rating": 2,
+            "comment": "One skewer was slightly over-charred.",
+        },
+    )
+    assert rev.status_code == 201
+
+    disp = client.post(
+        "/api/disputes",
+        json={
+            "order_id": "CK-ORD-5001",
+            "user_id": "USR-1001",
+            "vendor_id": "VND-LAHORI-BBQ",
+            "issue_type": "MISJUDGED_OR_WRONG_FOOD",
+            "description": "Requested mild spice but received extra spicy.",
+            "requested_resolution": "PARTIAL_REFUND",
+        },
+    )
+    assert disp.status_code == 201
+    ticket = disp.json()
+
+    # 3. Admin resolves ticket with 50% refund & logs learning insight
+    res = client.post(
+        f"/api/admin/disputes/{ticket['ticket_number']}/resolve",
+        json={
+            "resolution": "PARTIAL_REFUND_50",
+            "admin_note": "50% service guarantee refund issued",
+            "learning_lesson": "Always highlight spice-level stickers on grill tickets.",
+        },
+    )
+    assert res.status_code == 200
+    assert res.json()["status"] == "RESOLVED"
+    assert res.json()["refund_issued"] > 0
+
+    # 4. Analytics & CSV full traceability report
+    analytics = client.get("/api/admin/analytics").json()
+    assert analytics["kpis"]["total_gmv"] > 0
+    assert analytics["kpis"]["net_platform_profit"] > 0
+    assert len(analytics["learning_insights"]) >= 3
+
+    csv_r = client.get("/api/admin/reports/ledger.csv")
+    assert csv_r.status_code == 200
+    assert "order_number,created_at,status" in csv_r.text

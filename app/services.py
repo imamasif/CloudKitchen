@@ -1,0 +1,963 @@
+"""Core business services: multi-vendor cart & ETA, checkout settlement split, catering, disputes, learning & reports."""
+
+from __future__ import annotations
+
+import csv
+import io
+import uuid
+from collections import defaultdict
+from typing import Any
+
+from app.config import (
+    DELIVERY_PARTNERS,
+    PROMO_CODES,
+    get_loyalty_tier,
+    get_tax_info,
+)
+from app.db import MongoStore, utc_now_iso
+from app.geo import compute_multi_vendor_eta_and_quotes, google_maps_url, haversine_km
+from app.media_library import resolve_dish_image
+
+
+def round2(v: float) -> float:
+    return round(float(v) + 1e-12, 2)
+
+
+def strip_mongo_id(doc: dict[str, Any] | None) -> dict[str, Any] | None:
+    if doc is None:
+        return None
+    return {k: v for k, v in doc.items() if k != "_id"}
+
+
+class CloudKitchenService:
+    """End-to-end orchestrator backed by MongoDB."""
+
+    def __init__(self, store: MongoStore) -> None:
+        self.store = store
+        self.db = store.db
+
+    # ==================== VENDORS & MENU ====================
+
+    def list_vendors(
+        self,
+        *,
+        customer_lat: float | None = None,
+        customer_lng: float | None = None,
+        include_non_active: bool = False,
+        only_24_7: bool = False,
+        catering_only: bool = False,
+        frozen_only: bool = False,
+        search: str | None = None,
+    ) -> list[dict[str, Any]]:
+        query: dict[str, Any] = {}
+        if not include_non_active:
+            query["status"] = "ACTIVE"
+        if only_24_7:
+            query["is_24_7"] = True
+        if catering_only:
+            query["supports_catering"] = True
+        if frozen_only:
+            query["supports_frozen_bulk"] = True
+
+        vendors = [strip_mongo_id(v) for v in self.db.vendors.find(query)]
+        dish_counts: dict[str, int] = defaultdict(int)
+        for m in self.db.menu_items.find({"available": True}, {"vendor_id": 1}):
+            dish_counts[m["vendor_id"]] += 1
+
+        out: list[dict[str, Any]] = []
+        q_lower = (search or "").strip().lower()
+        for v in vendors:
+            assert v is not None
+            if q_lower:
+                hay = f"{v['name']} {v['business_type']} {v['city']} {' '.join(v.get('cuisine_specialties', []))}".lower()
+                if q_lower not in hay:
+                    continue
+            lat = float(v["geo"]["lat"])
+            lng = float(v["geo"]["lng"])
+            v["dish_count"] = dish_counts[v["vendor_id"]]
+            v["maps_url"] = google_maps_url(lat, lng)
+            if customer_lat is not None and customer_lng is not None:
+                dist = haversine_km(customer_lat, customer_lng, lat, lng)
+                v["distance_km"] = dist
+                v["est_delivery_mins"] = max(18, int(round(16 + (dist / 29.0) * 60.0)))
+            else:
+                v["distance_km"] = None
+                v["est_delivery_mins"] = 30
+            out.append(v)
+
+        if customer_lat is not None and customer_lng is not None:
+            out.sort(key=lambda x: (x["distance_km"] if x["distance_km"] is not None else 9999.0))
+        else:
+            out.sort(key=lambda x: x.get("rating", 0), reverse=True)
+        return out
+
+    def register_vendor(self, payload: dict[str, Any]) -> dict[str, Any]:
+        now = utc_now_iso()
+        vendor_id = f"VND-{uuid.uuid4().hex[:6].upper()}"
+        banner_url, _ = resolve_dish_image(payload["name"], (payload.get("cuisine_specialties") or ["Home Party Catering"])[0], payload.get("banner_image_url"))
+        doc = {
+            "vendor_id": vendor_id,
+            "name": payload["name"].strip(),
+            "owner_name": payload["owner_name"].strip(),
+            "owner_email": payload["owner_email"].strip(),
+            "phone": payload.get("phone", "").strip(),
+            "business_type": payload["business_type"],
+            "cuisine_specialties": payload.get("cuisine_specialties") or ["Curry & Traditional"],
+            "city": payload["city"].strip(),
+            "region": payload["region"].upper().strip(),
+            "country": payload.get("country", "CA").upper().strip(),
+            "address": payload["address"].strip(),
+            "geo": {"lat": float(payload["lat"]), "lng": float(payload["lng"])},
+            "is_24_7": bool(payload.get("is_24_7", False)),
+            "schedule_hours": payload.get("schedule_hours") or ("Open 24/7" if payload.get("is_24_7") else "09:00 - 23:00 Daily"),
+            "supports_catering": bool(payload.get("supports_catering", True)),
+            "supports_frozen_bulk": bool(payload.get("supports_frozen_bulk", False)),
+            "delivery_partners": payload.get("delivery_partners") or ["skip_the_dishes", "uber_eats", "cloudkitchen_fleet"],
+            "commission_pct": round2(float(payload.get("commission_pct", 15.0))),
+            "status": "ACTIVE",
+            "revocation_reason": "",
+            "rating": 5.0,
+            "review_count": 0,
+            "complaints_count": 0,
+            "on_time_rate": 100.0,
+            "banner_image_url": banner_url,
+            "bio": payload.get("bio", "").strip(),
+            "created_at": now,
+            "updated_at": now,
+        }
+        self.db.vendors.insert_one(doc)
+        return strip_mongo_id(doc)  # type: ignore[return-value]
+
+    def update_vendor_governance(self, vendor_id: str, status: str, reason: str = "", commission_pct: float | None = None) -> dict[str, Any]:
+        vendor = self.db.vendors.find_one({"vendor_id": vendor_id})
+        if not vendor:
+            raise ValueError(f"Vendor '{vendor_id}' not found.")
+        now = utc_now_iso()
+        updates: dict[str, Any] = {"status": status, "updated_at": now}
+        if reason:
+            updates["revocation_reason"] = reason.strip()
+        elif status == "ACTIVE":
+            updates["revocation_reason"] = ""
+        if commission_pct is not None:
+            updates["commission_pct"] = round2(commission_pct)
+
+        self.db.vendors.update_one({"vendor_id": vendor_id}, {"$set": updates})
+
+        if status in ("REVOKED", "SUSPENDED"):
+            self.db.learning_insights.insert_one(
+                {
+                    "insight_id": f"LRN-{uuid.uuid4().hex[:5].upper()}",
+                    "category": "Vendor Governance & Quality Enforcement",
+                    "source_vendor": vendor["name"],
+                    "lesson": f"Vendor {vendor['name']} marked {status}. Reason: {reason or 'Customer remarks & SLA breach'}.",
+                    "impact": "Protects platform trust & customer satisfaction across all regions.",
+                    "created_at": now,
+                }
+            )
+        return strip_mongo_id(self.db.vendors.find_one({"vendor_id": vendor_id}))  # type: ignore[return-value]
+
+    def list_menu_items(
+        self,
+        *,
+        customer_lat: float | None = None,
+        customer_lng: float | None = None,
+        vendor_id: str | None = None,
+        category: str | None = None,
+        search: str | None = None,
+        only_24_7: bool = False,
+        only_frozen: bool = False,
+        only_catering: bool = False,
+        include_unavailable: bool = False,
+    ) -> list[dict[str, Any]]:
+        active_vendors = {
+            v["vendor_id"]: strip_mongo_id(v)
+            for v in self.db.vendors.find({} if include_unavailable else {"status": "ACTIVE"})
+        }
+        query: dict[str, Any] = {}
+        if vendor_id:
+            query["vendor_id"] = vendor_id
+        if category and category != "ALL":
+            query["category"] = category
+        if only_24_7:
+            query["is_24_7"] = True
+        if only_frozen:
+            query["is_frozen_uncooked"] = True
+        if only_catering:
+            query["is_catering_available"] = True
+        if not include_unavailable:
+            query["available"] = True
+
+        q_lower = (search or "").strip().lower()
+        results: list[dict[str, Any]] = []
+        for raw in self.db.menu_items.find(query):
+            item = strip_mongo_id(raw)
+            assert item is not None
+            vendor = active_vendors.get(item["vendor_id"])
+            if not vendor:
+                continue
+            if q_lower:
+                hay = f"{item['name']} {item['category']} {item['description']} {vendor['name']} {' '.join(item.get('dietary_tags', []))}".lower()
+                if q_lower not in hay:
+                    continue
+            item["vendor_name"] = vendor["name"]
+            item["vendor_city"] = vendor["city"]
+            item["vendor_business_type"] = vendor["business_type"]
+            item["vendor_rating"] = vendor["rating"]
+            item["vendor_is_24_7"] = vendor["is_24_7"]
+            if customer_lat is not None and customer_lng is not None:
+                dist = haversine_km(customer_lat, customer_lng, float(vendor["geo"]["lat"]), float(vendor["geo"]["lng"]))
+                item["distance_km"] = dist
+                item["est_eta_mins"] = max(18, int(item["prep_mins"] + round((dist / 29.0) * 60.0) + 6))
+            else:
+                item["distance_km"] = None
+                item["est_eta_mins"] = int(item["prep_mins"]) + 15
+            results.append(item)
+
+        if customer_lat is not None and customer_lng is not None:
+            results.sort(key=lambda x: (x["distance_km"] if x["distance_km"] is not None else 9999.0, -x["vendor_rating"]))
+        else:
+            results.sort(key=lambda x: (-x["vendor_rating"], x["effective_price"]))
+        return results
+
+    def add_menu_item(self, payload: dict[str, Any]) -> dict[str, Any]:
+        vendor = self.db.vendors.find_one({"vendor_id": payload["vendor_id"]})
+        if not vendor:
+            raise ValueError(f"Vendor '{payload['vendor_id']}' not found.")
+
+        now = utc_now_iso()
+        img_url, img_source = resolve_dish_image(payload["name"], payload["category"], payload.get("image_url"))
+        price = round2(float(payload["price"]))
+        disc = round2(float(payload.get("discount_pct", 0.0)))
+        eff_price = round2(price * (1.0 - disc / 100.0))
+
+        doc = {
+            "item_id": f"ITM-{uuid.uuid4().hex[:6].upper()}",
+            "vendor_id": payload["vendor_id"],
+            "name": payload["name"].strip(),
+            "category": payload["category"],
+            "description": payload.get("description", "").strip(),
+            "price": price,
+            "discount_pct": disc,
+            "effective_price": eff_price,
+            "prep_mins": int(payload.get("prep_mins", 20)),
+            "image_url": img_url,
+            "image_source": img_source,
+            "dietary_tags": payload.get("dietary_tags") or [],
+            "is_frozen_uncooked": bool(payload.get("is_frozen_uncooked", False)),
+            "is_catering_available": bool(payload.get("is_catering_available", False)),
+            "is_24_7": bool(payload.get("is_24_7", vendor.get("is_24_7", False))),
+            "serving_size": payload.get("serving_size", "1 serving"),
+            "available": bool(payload.get("available", True)),
+            "created_at": now,
+            "updated_at": now,
+        }
+        self.db.menu_items.insert_one(doc)
+        return strip_mongo_id(doc)  # type: ignore[return-value]
+
+    def update_menu_item(self, item_id: str, updates: dict[str, Any]) -> dict[str, Any]:
+        existing = self.db.menu_items.find_one({"item_id": item_id})
+        if not existing:
+            raise ValueError(f"Menu item '{item_id}' not found.")
+
+        clean = {k: v for k, v in updates.items() if v is not None}
+        if "image_url" in clean:
+            img_url, img_source = resolve_dish_image(
+                clean.get("name", existing["name"]), existing["category"], clean["image_url"]
+            )
+            clean["image_url"] = img_url
+            clean["image_source"] = img_source
+
+        price = round2(float(clean.get("price", existing["price"])))
+        disc = round2(float(clean.get("discount_pct", existing["discount_pct"])))
+        clean["price"] = price
+        clean["discount_pct"] = disc
+        clean["effective_price"] = round2(price * (1.0 - disc / 100.0))
+        clean["updated_at"] = utc_now_iso()
+
+        self.db.menu_items.update_one({"item_id": item_id}, {"$set": clean})
+        return strip_mongo_id(self.db.menu_items.find_one({"item_id": item_id}))  # type: ignore[return-value]
+
+    # ==================== USER PROFILES & LOYALTY ====================
+
+    def list_users(self) -> list[dict[str, Any]]:
+        return [strip_mongo_id(u) for u in self.db.users.find().sort("lifetime_spend", -1)]  # type: ignore[misc]
+
+    def create_user(self, payload: dict[str, Any]) -> dict[str, Any]:
+        existing = self.db.users.find_one({"email": payload["email"].strip().lower()})
+        if existing:
+            return strip_mongo_id(existing)  # type: ignore[return-value]
+        now = utc_now_iso()
+        doc = {
+            "user_id": f"USR-{uuid.uuid4().hex[:6].upper()}",
+            "name": payload["name"].strip(),
+            "email": payload["email"].strip().lower(),
+            "phone": payload.get("phone", "").strip(),
+            "default_address": payload["default_address"].strip(),
+            "city": payload["city"].strip(),
+            "region": payload["region"].upper().strip(),
+            "lat": float(payload["lat"]),
+            "lng": float(payload["lng"]),
+            "dietary_preferences": payload.get("dietary_preferences") or [],
+            "loyalty_tier": "Bronze",
+            "loyalty_points": 50,
+            "lifetime_spend": 0.0,
+            "orders_count": 0,
+            "voucher_credit_cad": 5.00,
+            "personal_offers": [
+                {"code": "WELCOME10", "label": "10% Off Your First Order ($20+)"},
+                {"code": "PARTY15", "label": "15% Off Home Party Catering ($75+)"},
+            ],
+            "created_at": now,
+        }
+        self.db.users.insert_one(doc)
+        return strip_mongo_id(doc)  # type: ignore[return-value]
+
+    # ==================== MULTI-VENDOR CART & MIX-AND-MATCH ETA ====================
+
+    def set_cart_item(self, user_id: str, menu_item_id: str, quantity: int, lat: float = 43.6532, lng: float = -79.3832) -> dict[str, Any]:
+        cart = self.db.carts.find_one({"user_id": user_id}) or {"user_id": user_id, "items": {}}
+        items_map: dict[str, int] = dict(cart.get("items", {}))
+
+        if quantity <= 0:
+            items_map.pop(menu_item_id, None)
+        else:
+            item = self.db.menu_items.find_one({"item_id": menu_item_id, "available": True})
+            if not item:
+                raise ValueError("Menu item is unavailable.")
+            vendor = self.db.vendors.find_one({"vendor_id": item["vendor_id"], "status": "ACTIVE"})
+            if not vendor:
+                raise ValueError("This kitchen is currently inactive or revoked.")
+            items_map[menu_item_id] = int(quantity)
+
+        self.db.carts.update_one(
+            {"user_id": user_id},
+            {"$set": {"items": items_map, "updated_at": utc_now_iso()}},
+            upsert=True,
+        )
+        return self.get_cart(user_id, lat=lat, lng=lng)
+
+    def get_cart(self, user_id: str, lat: float = 43.6532, lng: float = -79.3832, region: str = "ON") -> dict[str, Any]:
+        cart = self.db.carts.find_one({"user_id": user_id}) or {"user_id": user_id, "items": {}}
+        items_map: dict[str, int] = cart.get("items", {})
+        user = self.db.users.find_one({"user_id": user_id})
+
+        detailed_items: list[dict[str, Any]] = []
+        vendor_groups: dict[str, dict[str, Any]] = {}
+        subtotal = 0.0
+        total_qty = 0
+
+        for item_id, qty in items_map.items():
+            item = self.db.menu_items.find_one({"item_id": item_id, "available": True})
+            if not item:
+                continue
+            vendor = self.db.vendors.find_one({"vendor_id": item["vendor_id"], "status": "ACTIVE"})
+            if not vendor:
+                continue
+            unit_p = round2(float(item["effective_price"]))
+            line_total = round2(unit_p * int(qty))
+            subtotal = round2(subtotal + line_total)
+            total_qty += int(qty)
+
+            detailed_items.append(
+                {
+                    "item_id": item["item_id"],
+                    "vendor_id": vendor["vendor_id"],
+                    "vendor_name": vendor["name"],
+                    "name": item["name"],
+                    "category": item["category"],
+                    "image_url": item["image_url"],
+                    "prep_mins": int(item["prep_mins"]),
+                    "unit_price": unit_p,
+                    "original_price": round2(float(item["price"])),
+                    "discount_pct": float(item["discount_pct"]),
+                    "quantity": int(qty),
+                    "line_total": line_total,
+                    "is_frozen_uncooked": bool(item.get("is_frozen_uncooked")),
+                }
+            )
+
+            vid = vendor["vendor_id"]
+            if vid not in vendor_groups:
+                vendor_groups[vid] = {
+                    "vendor_id": vid,
+                    "name": vendor["name"],
+                    "lat": float(vendor["geo"]["lat"]),
+                    "lng": float(vendor["geo"]["lng"]),
+                    "max_prep_mins": int(item["prep_mins"]),
+                    "item_count": int(qty),
+                }
+            else:
+                vendor_groups[vid]["max_prep_mins"] = max(vendor_groups[vid]["max_prep_mins"], int(item["prep_mins"]))
+                vendor_groups[vid]["item_count"] += int(qty)
+
+        eta_bundle = compute_multi_vendor_eta_and_quotes(
+            customer_lat=lat,
+            customer_lng=lng,
+            vendor_stops=list(vendor_groups.values()),
+        )
+
+        loyalty_pct = get_loyalty_tier(float(user["lifetime_spend"]))["auto_discount_pct"] if user else 0.0
+        tax_info = get_tax_info(region)
+
+        return {
+            "user_id": user_id,
+            "items": detailed_items,
+            "total_quantity": total_qty,
+            "subtotal": subtotal,
+            "loyalty_discount_pct": loyalty_pct,
+            "loyalty_discount_est": round2(subtotal * (loyalty_pct / 100.0)),
+            "voucher_credit_available": round2(float(user.get("voucher_credit_cad", 0.0))) if user else 0.0,
+            "tax_info": tax_info,
+            "routing": eta_bundle,
+        }
+
+    # ==================== MULTI-VENDOR CHECKOUT & SETTLEMENT SPLIT ====================
+
+    def checkout_order(self, payload: dict[str, Any]) -> dict[str, Any]:
+        user_id = payload["user_id"]
+        lat = float(payload["customer_lat"])
+        lng = float(payload["customer_lng"])
+        region = payload["region"].upper().strip()
+
+        cart = self.get_cart(user_id, lat=lat, lng=lng, region=region)
+        if not cart["items"]:
+            raise ValueError("Your cart is empty. Add delicious dishes from one or more kitchens first!")
+
+        partner_id = payload.get("delivery_partner_id", "cloudkitchen_fleet")
+        quote = next(
+            (q for q in cart["routing"]["partner_quotes"] if q["partner_id"] == partner_id),
+            cart["routing"]["partner_quotes"][0],
+        )
+
+        food_subtotal = float(cart["subtotal"])
+        # Compute loyalty + promo code discounts
+        loyalty_disc = float(cart["loyalty_discount_est"])
+        promo_code = (payload.get("promo_code") or "").strip().upper()
+        promo_disc = 0.0
+        if promo_code in PROMO_CODES:
+            rule = PROMO_CODES[promo_code]
+            if food_subtotal >= rule["min_subtotal"]:
+                promo_disc = round2(food_subtotal * (rule["pct"] / 100.0))
+
+        total_discount = round2(min(food_subtotal * 0.35, loyalty_disc + promo_disc))
+        delivery_fee = round2(float(quote["delivery_fee"]))
+        driver_tip = round2(float(payload.get("tip_amount", 0.0)))
+
+        tax_info = get_tax_info(region)
+        taxable_amount = max(0.0, food_subtotal - total_discount + delivery_fee)
+        tax_amount = round2(taxable_amount * float(tax_info["rate"]))
+        grand_total = round2(taxable_amount + tax_amount + driver_tip)
+
+        # Compute exact multi-vendor settlement split (each vendor's agreed commission -> platform cut vs vendor payout)
+        by_vendor: dict[str, float] = defaultdict(float)
+        for it in cart["items"]:
+            by_vendor[it["vendor_id"]] = round2(by_vendor[it["vendor_id"]] + float(it["line_total"]))
+
+        vendor_splits: list[dict[str, Any]] = []
+        total_platform_cut = 0.0
+        total_vendor_payout = 0.0
+        for vid, gross in by_vendor.items():
+            vdoc = self.db.vendors.find_one({"vendor_id": vid})
+            comm_pct = float(vdoc.get("commission_pct", 15.0)) if vdoc else 15.0
+            vname = vdoc["name"] if vdoc else vid
+            cut = round2(gross * (comm_pct / 100.0))
+            payout = round2(gross - cut)
+            total_platform_cut = round2(total_platform_cut + cut)
+            total_vendor_payout = round2(total_vendor_payout + payout)
+            vendor_splits.append(
+                {
+                    "vendor_id": vid,
+                    "vendor_name": vname,
+                    "gross_food": gross,
+                    "commission_pct": comm_pct,
+                    "platform_cut": cut,
+                    "vendor_payout": payout,
+                }
+            )
+
+        delivery_payout_total = round2(delivery_fee + driver_tip)
+        net_platform_profit = round2(max(0.0, total_platform_cut - promo_disc * 0.5))
+
+        now = utc_now_iso()
+        order_num = f"CK-ORD-{5001 + self.db.orders.count_documents({})}"
+        eta_label = (
+            f"{quote['eta_label']} ({cart['routing']['vendor_count']} Kitchen"
+            f"{'s' if cart['routing']['vendor_count'] > 1 else ''} · {cart['routing']['total_route_km']} km)"
+        )
+        pay_label = f"{payload.get('card_brand', 'Visa')} •••• {payload.get('card_last4', '4242')}"
+
+        order_doc = {
+            "order_number": order_num,
+            "user_id": user_id,
+            "customer_name": payload["customer_name"].strip(),
+            "customer_email": payload["customer_email"].strip().lower(),
+            "delivery_address": payload["delivery_address"].strip(),
+            "city": payload["city"].strip(),
+            "region": region,
+            "customer_geo": {"lat": lat, "lng": lng},
+            "is_mix_and_match": bool(cart["routing"]["is_mix_and_match"]),
+            "items": cart["items"],
+            "vendor_splits": vendor_splits,
+            "delivery_partner_id": quote["partner_id"],
+            "delivery_partner_name": quote["name"],
+            "food_subtotal": food_subtotal,
+            "discount_amount": total_discount,
+            "promo_code_used": promo_code if promo_disc > 0 else "",
+            "delivery_fee": delivery_fee,
+            "driver_tip": driver_tip,
+            "tax_rate_pct": round2(float(tax_info["rate"]) * 100.0),
+            "tax_label": tax_info["label"],
+            "tax_amount": tax_amount,
+            "grand_total": grand_total,
+            "platform_commission_total": total_platform_cut,
+            "vendor_payout_total": total_vendor_payout,
+            "delivery_payout_total": delivery_payout_total,
+            "refund_amount": 0.0,
+            "net_platform_profit": net_platform_profit,
+            "eta_label": eta_label,
+            "eta_breakdown": cart["routing"],
+            "payment_method_label": pay_label,
+            "payment_status": "CAPTURED",
+            "special_instructions": payload.get("special_instructions", "").strip(),
+            "status": "ACCEPTED",
+            "created_at": now,
+            "updated_at": now,
+            "events": [
+                {
+                    "stage": "ORDER_PLACED",
+                    "actor": "SecurePaymentGateway",
+                    "message": f"Captured CAD ${grand_total:.2f} via {pay_label} (Subtotal ${food_subtotal:.2f}, Tax ${tax_amount:.2f}, Tip ${driver_tip:.2f}).",
+                    "created_at": now,
+                },
+                {
+                    "stage": "KITCHEN_ROUTED",
+                    "actor": "CloudKitchenRouter",
+                    "message": f"Dispatched to {len(vendor_splits)} kitchen(s) in parallel. Platform cut ${total_platform_cut:.2f}, Vendor payout ${total_vendor_payout:.2f}.",
+                    "created_at": now,
+                },
+                {
+                    "stage": "DELIVERY_ASSIGNED",
+                    "actor": quote["name"],
+                    "message": f"Assigned {quote['name']} courier ({eta_label}). Delivery payout ${delivery_payout_total:.2f}.",
+                    "created_at": now,
+                },
+            ],
+        }
+        self.db.orders.insert_one(order_doc)
+
+        # Clear customer cart
+        self.db.carts.update_one({"user_id": user_id}, {"$set": {"items": {}, "updated_at": now}}, upsert=True)
+
+        # Update Customer Profile History & Loyalty Tier
+        user = self.db.users.find_one({"user_id": user_id})
+        if user:
+            new_spend = round2(float(user.get("lifetime_spend", 0.0)) + grand_total)
+            new_orders = int(user.get("orders_count", 0)) + 1
+            earned_pts = int(round(food_subtotal))
+            tier_info = get_loyalty_tier(new_spend)
+            offers = list(user.get("personal_offers", []))
+            if new_orders >= 3 and not any(o["code"] == "LOYAL5" for o in offers):
+                offers.append({"code": "LOYAL5", "label": "Unlocked: 5% Returning Member Loyalty Code"})
+            self.db.users.update_one(
+                {"user_id": user_id},
+                {
+                    "$set": {
+                        "lifetime_spend": new_spend,
+                        "orders_count": new_orders,
+                        "loyalty_tier": tier_info["name"],
+                        "personal_offers": offers,
+                    },
+                    "$inc": {"loyalty_points": earned_pts},
+                },
+            )
+
+        return strip_mongo_id(order_doc)  # type: ignore[return-value]
+
+    def advance_order_status(self, order_number: str, next_status: str, actor: str = "VendorKitchen", note: str = "") -> dict[str, Any]:
+        order = self.db.orders.find_one({"order_number": order_number})
+        if not order:
+            raise ValueError(f"Order '{order_number}' not found.")
+        now = utc_now_iso()
+        updates: dict[str, Any] = {"status": next_status, "updated_at": now}
+        msg = note.strip() or f"Order status updated to {next_status.replace('_', ' ')}."
+        if next_status == "CANCELLED":
+            updates["payment_status"] = "REFUNDED"
+            updates["refund_amount"] = float(order["grand_total"])
+            updates["net_platform_profit"] = 0.0
+            msg = f"Order cancelled & full refund of ${float(order['grand_total']):.2f} initiated. {note}".strip()
+
+        self.db.orders.update_one(
+            {"order_number": order_number},
+            {
+                "$set": updates,
+                "$push": {"events": {"stage": next_status, "actor": actor, "message": msg, "created_at": now}},
+            },
+        )
+        return strip_mongo_id(self.db.orders.find_one({"order_number": order_number}))  # type: ignore[return-value]
+
+    # ==================== CATERING & FROZEN BULK PRE-BOOKING ====================
+
+    def create_catering_booking(self, payload: dict[str, Any]) -> dict[str, Any]:
+        vendor = self.db.vendors.find_one({"vendor_id": payload["vendor_id"], "status": "ACTIVE"})
+        if not vendor:
+            raise ValueError("Selected catering kitchen is not active.")
+
+        rate_map = {
+            "Full Buffet Setup": 24.50,
+            "Live BBQ Station": 28.00,
+            "Party Trays Delivery": 18.50,
+            "Picnic Box Packs": 15.50,
+            "Frozen Uncooked Bulk": 12.75,
+        }
+        per_guest = rate_map.get(payload["service_style"], 22.00)
+        guests = int(payload["guest_count"])
+        subtotal = round2(per_guest * guests)
+        tax_info = get_tax_info(payload["region"])
+        tax_amount = round2(subtotal * float(tax_info["rate"]))
+        total_amount = round2(subtotal + tax_amount)
+
+        deposit_pct = 0.30 if payload["pay_mode"] == "DEPOSIT_30" else 1.0
+        paid_now = round2(total_amount * deposit_pct)
+        balance_due = round2(total_amount - paid_now)
+
+        comm_pct = float(vendor.get("commission_pct", 15.0))
+        platform_cut = round2(subtotal * (comm_pct / 100.0))
+        vendor_payout = round2(subtotal - platform_cut)
+
+        now = utc_now_iso()
+        doc = {
+            "booking_number": f"CAT-{2001 + self.db.catering_bookings.count_documents({})}",
+            "user_id": payload["user_id"],
+            "vendor_id": vendor["vendor_id"],
+            "vendor_name": vendor["name"],
+            "customer_name": payload["customer_name"].strip(),
+            "customer_email": payload["customer_email"].strip().lower(),
+            "event_type": payload["event_type"].strip(),
+            "service_style": payload["service_style"],
+            "event_date": payload["event_date"],
+            "event_time": payload["event_time"],
+            "guest_count": guests,
+            "venue_address": payload["venue_address"].strip(),
+            "region": payload["region"].upper().strip(),
+            "selected_dishes": payload.get("selected_dishes") or ["Chef Curated Menu"],
+            "per_guest_rate": per_guest,
+            "subtotal": subtotal,
+            "tax_amount": tax_amount,
+            "total_amount": total_amount,
+            "amount_paid_now": paid_now,
+            "balance_due": balance_due,
+            "platform_cut": platform_cut,
+            "vendor_payout": vendor_payout,
+            "pay_mode": payload["pay_mode"],
+            "status": "PRE_BOOKED",
+            "notes": payload.get("notes", "").strip(),
+            "created_at": now,
+            "updated_at": now,
+        }
+        self.db.catering_bookings.insert_one(doc)
+        return strip_mongo_id(doc)  # type: ignore[return-value]
+
+    def update_catering_status(self, booking_number: str, status: str, note: str = "") -> dict[str, Any]:
+        doc = self.db.catering_bookings.find_one({"booking_number": booking_number})
+        if not doc:
+            raise ValueError(f"Booking '{booking_number}' not found.")
+        self.db.catering_bookings.update_one(
+            {"booking_number": booking_number},
+            {"$set": {"status": status, "updated_at": utc_now_iso(), **({"notes": note} if note else {})}},
+        )
+        return strip_mongo_id(self.db.catering_bookings.find_one({"booking_number": booking_number}))  # type: ignore[return-value]
+
+    # ==================== FEEDBACK, DISPUTES, REFUNDS & CONTINUOUS LEARNING ====================
+
+    def create_review(self, payload: dict[str, Any]) -> dict[str, Any]:
+        vendor = self.db.vendors.find_one({"vendor_id": payload["vendor_id"]})
+        if not vendor:
+            raise ValueError("Vendor not found.")
+        now = utc_now_iso()
+        doc = {
+            "review_id": f"REV-{uuid.uuid4().hex[:6].upper()}",
+            "order_id": payload["order_id"],
+            "vendor_id": vendor["vendor_id"],
+            "vendor_name": vendor["name"],
+            "user_id": payload["user_id"],
+            "customer_name": payload["customer_name"].strip(),
+            "rating": int(payload["rating"]),
+            "comment": payload["comment"].strip(),
+            "created_at": now,
+        }
+        self.db.reviews.insert_one(doc)
+
+        # Recalculate vendor rating
+        all_revs = list(self.db.reviews.find({"vendor_id": vendor["vendor_id"]}))
+        avg_r = round(sum(int(r["rating"]) for r in all_revs) / len(all_revs), 2)
+        self.db.vendors.update_one(
+            {"vendor_id": vendor["vendor_id"]},
+            {"$set": {"rating": avg_r, "review_count": len(all_revs), "updated_at": now}},
+        )
+        if int(payload["rating"]) <= 2:
+            self.db.learning_insights.insert_one(
+                {
+                    "insight_id": f"LRN-{uuid.uuid4().hex[:5].upper()}",
+                    "category": "Low-Rating Early Warning",
+                    "source_vendor": vendor["name"],
+                    "lesson": f"Customer gave {payload['rating']}★ remark: \"{payload['comment'][:120]}\". Recommend immediate quality check & coaching.",
+                    "impact": "Admin notified for vendor quality review or revocation if pattern repeats.",
+                    "created_at": now,
+                }
+            )
+        return strip_mongo_id(doc)  # type: ignore[return-value]
+
+    def create_dispute(self, payload: dict[str, Any]) -> dict[str, Any]:
+        order = self.db.orders.find_one({"order_number": payload["order_id"]})
+        if not order:
+            raise ValueError(f"Order '{payload['order_id']}' not found.")
+        vendor_id = payload.get("vendor_id") or (order["vendor_splits"][0]["vendor_id"] if order.get("vendor_splits") else "")
+        vendor = self.db.vendors.find_one({"vendor_id": vendor_id}) if vendor_id else None
+        now = utc_now_iso()
+
+        doc = {
+            "ticket_number": f"TKT-{9001 + self.db.disputes.count_documents({})}",
+            "order_id": order["order_number"],
+            "user_id": payload["user_id"],
+            "customer_name": order["customer_name"],
+            "vendor_id": vendor_id,
+            "vendor_name": vendor["name"] if vendor else "Delivery / Platform",
+            "issue_type": payload["issue_type"],
+            "description": payload["description"].strip(),
+            "requested_resolution": payload["requested_resolution"],
+            "status": "OPEN",
+            "resolution": "",
+            "refund_issued": 0.0,
+            "admin_note": "",
+            "created_at": now,
+            "updated_at": now,
+        }
+        self.db.disputes.insert_one(doc)
+        if vendor:
+            self.db.vendors.update_one({"vendor_id": vendor_id}, {"$inc": {"complaints_count": 1}})
+        self.db.orders.update_one(
+            {"order_number": order["order_number"]},
+            {
+                "$push": {
+                    "events": {
+                        "stage": "ISSUE_REPORTED",
+                        "actor": "CustomerCare",
+                        "message": f"Ticket {doc['ticket_number']} opened ({payload['issue_type']}): {payload['description'][:120]}",
+                        "created_at": now,
+                    }
+                }
+            },
+        )
+        return strip_mongo_id(doc)  # type: ignore[return-value]
+
+    def resolve_dispute(self, ticket_number: str, resolution: str, admin_note: str = "", learning_lesson: str = "") -> dict[str, Any]:
+        ticket = self.db.disputes.find_one({"ticket_number": ticket_number})
+        if not ticket:
+            raise ValueError(f"Ticket '{ticket_number}' not found.")
+        order = self.db.orders.find_one({"order_number": ticket["order_id"]})
+        now = utc_now_iso()
+
+        refund_amount = 0.0
+        voucher_credit = 0.0
+        if order:
+            grand = float(order["grand_total"])
+            if resolution == "FULL_REFUND":
+                refund_amount = round2(grand)
+            elif resolution == "PARTIAL_REFUND_50":
+                refund_amount = round2(grand * 0.50)
+            elif resolution == "LOYALTY_VOUCHER":
+                voucher_credit = 10.00
+
+            if refund_amount > 0:
+                new_refund = round2(float(order.get("refund_amount", 0.0)) + refund_amount)
+                new_net = round2(float(order.get("platform_commission_total", 0.0)) - min(float(order.get("platform_commission_total", 0.0)), new_refund * 0.3))
+                self.db.orders.update_one(
+                    {"order_number": order["order_number"]},
+                    {
+                        "$set": {
+                            "refund_amount": new_refund,
+                            "payment_status": "REFUNDED" if new_refund >= grand else "PARTIALLY_REFUNDED",
+                            "net_platform_profit": new_net,
+                            "updated_at": now,
+                        },
+                        "$push": {
+                            "events": {
+                                "stage": "DISPUTE_RESOLVED",
+                                "actor": "AdminGuaranteeDesk",
+                                "message": f"Resolved {ticket_number} ({resolution}): refunded ${refund_amount:.2f}. {admin_note}".strip(),
+                                "created_at": now,
+                            }
+                        },
+                    },
+                )
+            else:
+                self.db.orders.update_one(
+                    {"order_number": order["order_number"]},
+                    {
+                        "$push": {
+                            "events": {
+                                "stage": "DISPUTE_RESOLVED",
+                                "actor": "AdminGuaranteeDesk",
+                                "message": f"Resolved {ticket_number} ({resolution}). {admin_note}".strip(),
+                                "created_at": now,
+                            }
+                        }
+                    },
+                )
+
+        if voucher_credit > 0:
+            self.db.users.update_one({"user_id": ticket["user_id"]}, {"$inc": {"voucher_credit_cad": voucher_credit}})
+
+        self.db.disputes.update_one(
+            {"ticket_number": ticket_number},
+            {
+                "$set": {
+                    "status": "RESOLVED",
+                    "resolution": resolution,
+                    "refund_issued": refund_amount,
+                    "admin_note": admin_note.strip(),
+                    "updated_at": now,
+                }
+            },
+        )
+
+        # Feed every resolved dispute into the Continuous Learning System!
+        lesson = learning_lesson.strip() or (
+            f"Resolved {ticket['issue_type']} for {ticket['vendor_name']} via {resolution}. "
+            f"Shared checklist update with partner kitchens & dispatch."
+        )
+        self.db.learning_insights.insert_one(
+            {
+                "insight_id": f"LRN-{uuid.uuid4().hex[:5].upper()}",
+                "category": ticket["issue_type"].replace("_", " ").title(),
+                "source_vendor": ticket["vendor_name"],
+                "lesson": lesson,
+                "impact": f"Service guarantee executed (${refund_amount:.2f} refund / ${voucher_credit:.2f} voucher).",
+                "created_at": now,
+            }
+        )
+        return strip_mongo_id(self.db.disputes.find_one({"ticket_number": ticket_number}))  # type: ignore[return-value]
+
+    # ==================== ADMIN EXECUTIVE ANALYTICS & TRACEABILITY REPORTS ====================
+
+    def build_admin_analytics(self) -> dict[str, Any]:
+        orders = [strip_mongo_id(o) for o in self.db.orders.find().sort("created_at", 1)]
+        vendors = [strip_mongo_id(v) for v in self.db.vendors.find()]
+        caterings = [strip_mongo_id(c) for c in self.db.catering_bookings.find()]
+        reviews = [strip_mongo_id(r) for r in self.db.reviews.find()]
+        disputes = [strip_mongo_id(d) for d in self.db.disputes.find()]
+        insights = [strip_mongo_id(i) for i in self.db.learning_insights.find().sort("created_at", -1)]
+
+        valid_orders = [o for o in orders if o and o["status"] != "CANCELLED"]
+        gmv = round2(sum(float(o["grand_total"]) for o in valid_orders))
+        catering_gmv = round2(sum(float(c["total_amount"]) for c in caterings if c and c["status"] != "CANCELLED"))
+        commission_earned = round2(
+            sum(float(o["platform_commission_total"]) for o in valid_orders)
+            + sum(float(c["platform_cut"]) for c in caterings if c and c["status"] != "CANCELLED")
+        )
+        vendor_payouts = round2(
+            sum(float(o["vendor_payout_total"]) for o in valid_orders)
+            + sum(float(c["vendor_payout"]) for c in caterings if c and c["status"] != "CANCELLED")
+        )
+        delivery_payouts = round2(sum(float(o["delivery_payout_total"]) for o in valid_orders))
+        tax_collected = round2(
+            sum(float(o["tax_amount"]) for o in valid_orders)
+            + sum(float(c["tax_amount"]) for c in caterings if c and c["status"] != "CANCELLED")
+        )
+        total_refunds = round2(sum(float(o.get("refund_amount", 0.0)) for o in orders if o))
+        net_profit = round2(
+            sum(float(o.get("net_platform_profit", 0.0)) for o in valid_orders)
+            + sum(float(c["platform_cut"]) for c in caterings if c and c["status"] != "CANCELLED")
+        )
+        total_gmv = round2(gmv + catering_gmv)
+        profit_margin_pct = round2((net_profit / total_gmv) * 100.0) if total_gmv > 0 else 0.0
+        avg_csat = round2(sum(int(r["rating"]) for r in reviews if r) / len(reviews)) if reviews else 5.0
+
+        # By Day
+        daily_map: dict[str, dict[str, float]] = defaultdict(lambda: {"gmv": 0.0, "platform_profit": 0.0, "vendor_payout": 0.0})
+        for o in valid_orders:
+            day = str(o["created_at"])[:10]
+            daily_map[day]["gmv"] = round2(daily_map[day]["gmv"] + float(o["grand_total"]))
+            daily_map[day]["platform_profit"] = round2(daily_map[day]["platform_profit"] + float(o["net_platform_profit"]))
+            daily_map[day]["vendor_payout"] = round2(daily_map[day]["vendor_payout"] + float(o["vendor_payout_total"]))
+        daily_series = [{"date": d, **vals} for d, vals in sorted(daily_map.items())]
+
+        # By Delivery Partner
+        del_map: dict[str, dict[str, Any]] = {}
+        for o in valid_orders:
+            pid = o["delivery_partner_id"]
+            meta = DELIVERY_PARTNERS.get(pid, {})
+            if pid not in del_map:
+                del_map[pid] = {
+                    "partner_id": pid,
+                    "name": o["delivery_partner_name"],
+                    "color": meta.get("color", "#3b82f6"),
+                    "orders": 0,
+                    "payout": 0.0,
+                }
+            del_map[pid]["orders"] += 1
+            del_map[pid]["payout"] = round2(del_map[pid]["payout"] + float(o["delivery_payout_total"]))
+
+        # By Vendor Leaderboard
+        vnd_map: dict[str, dict[str, Any]] = {}
+        for o in valid_orders:
+            for sp in o.get("vendor_splits", []):
+                vid = sp["vendor_id"]
+                if vid not in vnd_map:
+                    vnd_map[vid] = {"vendor_id": vid, "vendor_name": sp["vendor_name"], "gross": 0.0, "platform_cut": 0.0, "vendor_payout": 0.0, "orders": 0}
+                vnd_map[vid]["gross"] = round2(vnd_map[vid]["gross"] + float(sp["gross_food"]))
+                vnd_map[vid]["platform_cut"] = round2(vnd_map[vid]["platform_cut"] + float(sp["platform_cut"]))
+                vnd_map[vid]["vendor_payout"] = round2(vnd_map[vid]["vendor_payout"] + float(sp["vendor_payout"]))
+                vnd_map[vid]["orders"] += 1
+
+        # By Food Category
+        cat_map: dict[str, float] = defaultdict(float)
+        for o in valid_orders:
+            for it in o.get("items", []):
+                cat_map[it["category"]] = round2(cat_map[it["category"]] + float(it["line_total"]))
+        by_category = [{"category": k, "revenue": v} for k, v in sorted(cat_map.items(), key=lambda x: x[1], reverse=True)]
+
+        return {
+            "db_backend": self.store.backend_mode,
+            "kpis": {
+                "total_gmv": total_gmv,
+                "order_gmv": gmv,
+                "catering_gmv": catering_gmv,
+                "commission_earned": commission_earned,
+                "net_platform_profit": net_profit,
+                "profit_margin_pct": profit_margin_pct,
+                "vendor_payouts": vendor_payouts,
+                "delivery_payouts": delivery_payouts,
+                "tax_collected": tax_collected,
+                "total_refunds": total_refunds,
+                "total_orders": len(orders),
+                "mix_and_match_orders": sum(1 for o in valid_orders if o.get("is_mix_and_match")),
+                "catering_bookings": len(caterings),
+                "active_vendors": sum(1 for v in vendors if v and v["status"] == "ACTIVE"),
+                "revoked_vendors": sum(1 for v in vendors if v and v["status"] in ("REVOKED", "SUSPENDED")),
+                "open_disputes": sum(1 for d in disputes if d and d["status"] == "OPEN"),
+                "avg_csat": avg_csat,
+            },
+            "daily_series": daily_series,
+            "by_delivery_partner": sorted(del_map.values(), key=lambda x: x["payout"], reverse=True),
+            "by_vendor": sorted(vnd_map.values(), key=lambda x: x["gross"], reverse=True),
+            "by_category": by_category,
+            "learning_insights": insights[:15],
+        }
+
+    def export_full_ledger_csv(self) -> str:
+        orders = [strip_mongo_id(o) for o in self.db.orders.find().sort("created_at", -1)]
+        buf = io.StringIO()
+        fields = [
+            "order_number", "created_at", "status", "customer_name", "city", "region",
+            "is_mix_and_match", "delivery_partner_name", "food_subtotal", "discount_amount",
+            "delivery_fee", "driver_tip", "tax_amount", "grand_total",
+            "platform_commission_total", "vendor_payout_total", "delivery_payout_total",
+            "refund_amount", "net_platform_profit", "payment_status",
+        ]
+        writer = csv.DictWriter(buf, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        for o in orders:
+            if o:
+                writer.writerow(o)
+        return buf.getvalue()
