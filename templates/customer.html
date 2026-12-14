@@ -100,18 +100,23 @@
         <section id="dishGrid" class="dish-grid"></section>
       </div>
 
-      <!-- Always-Visible Sticky Live Menu Builder Sidebar -->
-      <aside class="card live-builder-sidebar" aria-label="Live Menu Builder">
+      <!-- Always-Visible Sticky QSR Live Menu & Checkout Card (Mantine v7 Style) -->
+      <aside class="card live-builder-sidebar qsr-card" aria-label="Live Menu Builder">
         <div class="builder-head">
-          <div>
-            <h3 style="font-size:1rem;font-weight:800;">🍽️ My Menu &amp; Ready Time</h3>
-            <p id="builderSubMeta" class="muted-xs">0 items · Add dishes on the left</p>
+          <div style="display:flex;align-items:center;gap:11px;min-width:0;">
+            <div class="qsr-head-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>
+            </div>
+            <div style="min-width:0;">
+              <h3 style="font-size:1.02rem;font-weight:800;line-height:1.2;">My Menu &amp; Ready Time</h3>
+              <p id="builderSubMeta" class="muted-xs" style="margin-top:2px;">0 item(s) · Add dishes on the left</p>
+            </div>
           </div>
-          <span id="builderTotalBadge" class="badge badge-emerald mono">$0.00</span>
+          <span id="builderTotalBadge" class="qsr-price-pill">$0.00</span>
         </div>
 
         <div class="builder-scroll">
-          <!-- Mantine Segmented Control: Delivery vs Self-Pickup -->
+          <!-- Mantine SegmentedControl: Delivery vs Free Self-Pickup -->
           <div class="m-fulfillment-switch" id="builderFulfillmentSwitch" role="group" aria-label="Fulfillment Mode">
             <button type="button" class="active" data-mode="DELIVERY">🚚 Delivery</button>
             <button type="button" data-mode="SELF_PICKUP">🏃 Self-Pickup ($0)</button>
@@ -121,29 +126,36 @@
           <div id="builderGroupedItems"></div>
           <div id="builderPartnerPicker"></div>
 
-          <!-- 1-Tap Easy Tip & Promo -->
-          <div id="builderTipSection" class="kitchen-group-box hidden">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-              <strong style="font-size:0.8rem;" id="builderTipHeading">💚 Easy Tip</strong>
-              <span id="builderTipAmtLabel" class="mono text-emerald" style="font-size:0.8rem;font-weight:700;">$0.00</span>
+          <!-- QSR Easy Driver Tip & Promo Code Box -->
+          <div id="builderTipSection" class="qsr-section-box hidden" style="background:var(--surface);">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:9px;">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="#0d9488" stroke="#0d9488" stroke-width="2"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+                <strong style="font-size:0.82rem;" id="builderTipHeading">Easy Driver Tip</strong>
+              </div>
+              <span id="builderTipAmtLabel" class="mono text-emerald" style="font-size:0.83rem;font-weight:800;">$0.00</span>
             </div>
-            <div class="tip-pills" id="builderTipPills">
-              <button type="button" class="tip-pill" data-tip-pct="0">No Tip</button>
-              <button type="button" class="tip-pill" data-tip-pct="10">10%</button>
-              <button type="button" class="tip-pill active" data-tip-pct="15">15%</button>
-              <button type="button" class="tip-pill" data-tip-pct="20">20%</button>
+            <div class="qsr-tip-track" id="builderTipPills">
+              <button type="button" class="qsr-tip-seg" data-tip-pct="0">No Tip</button>
+              <button type="button" class="qsr-tip-seg" data-tip-pct="10">10%</button>
+              <button type="button" class="qsr-tip-seg active" data-tip-pct="15">15%</button>
+              <button type="button" class="qsr-tip-seg" data-tip-pct="20">20%</button>
             </div>
-            <div style="display:flex;gap:6px;margin-top:8px;">
-              <input type="text" id="builderPromoInput" placeholder="Promo: WELCOME10 / PARTY15" style="flex:1;padding:6px 9px;font-size:0.78rem;" />
-              <button type="button" class="btn btn-outline btn-xs" id="btnApplyBuilderPromo">Apply</button>
+            <div style="display:flex;gap:6px;margin-top:10px;align-items:center;">
+              <div class="m-input-box has-left" style="flex:1;">
+                <span class="m-icon-left"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/></svg></span>
+                <input type="text" id="builderPromoInput" placeholder="Promo: WELCOME10 / PARTY15" style="height:34px;font-size:0.77rem;" />
+              </div>
+              <button type="button" class="btn btn-outline btn-xs" id="btnApplyBuilderPromo" style="height:34px;padding:0 12px;">Apply</button>
             </div>
           </div>
         </div>
 
-        <div class="builder-footer">
+        <div class="builder-footer" style="background:var(--surface);">
           <div id="builderTotalsBox"></div>
-          <button class="btn btn-emerald btn-block" id="btnBuilderCheckout" disabled>
-            Review Order, Ready Time &amp; Pay →
+          <button class="m-btn-pill-teal" id="btnBuilderCheckout" disabled>
+            <span id="btnBuilderCheckoutText">Review Order &amp; Pay</span>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
           </button>
         </div>
       </aside>

@@ -209,39 +209,173 @@
       </div>
     </section>
 
-    <!-- TAB 5: REGISTER NEW KITCHEN / HOME CHEF -->
+    <!-- TAB 5: REGISTER NEW KITCHEN / HOME CHEF (EXACT MANTINE V7 DESIGN) -->
     <section id="tab-register" class="tab-panel">
-      <div class="card" style="max-width:860px;">
-        <div class="card-head">
-          <div>
-            <h3>➕ Register Your Kitchen, Home Chef Service, Bakery, Paan Shop or Catering Business</h3>
+      <div class="m-v7-card" style="max-width:860px;margin:0 auto;">
+        <div class="m-v7-header">
+          <div class="m-v7-icon-grad" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21a1 1 0 0 0 1-1v-5.35c0-.457.316-.844.727-1.041a4 4 0 0 0-2.134-7.589 5 5 0 0 0-9.186 0 4 4 0 0 0-2.134 7.588c.411.198.727.585.727 1.041V20a1 1 0 0 0 1 1Z"/><path d="M6 17h12"/></svg>
+          </div>
+          <div style="flex:1;min-width:0;">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:4px;">
+              <h2 style="font-size:1.3rem;font-weight:800;letter-spacing:-0.01em;">Register Your Kitchen or Food Business</h2>
+              <span class="badge badge-emerald">Instant Onboarding</span>
+            </div>
             <p class="muted">Connect instantly to customers across Canada &amp; USA plus SkipTheDishes, Uber Eats, DoorDash &amp; CloudKitchen 24/7 Fleet.</p>
           </div>
         </div>
-        <form id="registerVendorForm" class="form-grid">
-          <div class="field"><label>Kitchen / Business Name</label><input type="text" id="regName" placeholder="e.g. Karachi Biryani & Frozen House" required /></div>
-          <div class="field"><label>Business Type</label><select id="regType" required></select></div>
-          <div class="field"><label>Owner / Chef Name</label><input type="text" id="regOwner" required /></div>
-          <div class="field"><label>Business Email</label><input type="email" id="regEmail" required /></div>
-          <div class="field"><label>Phone</label><input type="text" id="regPhone" placeholder="416-555-0199" /></div>
-          <div class="field"><label>Agreed Platform Commission (%)</label><input type="number" id="regComm" step="0.5" min="5" max="30" value="14" required /></div>
-          <div class="field full-span"><label>Kitchen Street Address</label><input type="text" id="regAddr" placeholder="410 Dundas St W, Toronto, ON" required /></div>
-          <div class="field"><label>City</label><input type="text" id="regCity" value="Toronto" required /></div>
-          <div class="field"><label>Province / State</label><select id="regRegion"></select></div>
-          <div class="field"><label>Google Latitude</label><input type="number" id="regLat" step="0.0001" value="43.6540" required /></div>
-          <div class="field"><label>Google Longitude</label><input type="number" id="regLng" step="0.0001" value="-79.3945" required /></div>
-          <div class="field"><label>Weekday Working Hours (Mon–Fri)</label><input type="text" id="regWeekdayHrs" value="09:00 AM - 11:00 PM" required /></div>
-          <div class="field"><label>Weekend Working Hours (Sat–Sun)</label><input type="text" id="regWeekendHrs" value="10:00 AM - 11:30 PM" required /></div>
-          <div class="field full-span"><label>Customer Self-Pickup Instructions</label><input type="text" id="regPickupNotes" value="Ring front pickup bell and show your CloudKitchen order #" /></div>
-          <div class="field full-span"><label>Kitchen Story / Bio</label><input type="text" id="regBio" placeholder="Family recipes, 100% Halal, fresh daily + frozen party boxes..." /></div>
-          <div class="full-span" style="display:flex;gap:16px;flex-wrap:wrap;">
-            <label class="check-inline"><input type="checkbox" id="reg247" checked /> 🌙 24/7 Operations</label>
-            <label class="check-inline"><input type="checkbox" id="regCatering" checked /> 🎉 Supports Catering &amp; Buffets</label>
-            <label class="check-inline"><input type="checkbox" id="regFrozen" checked /> ❄️ Supports Frozen Uncooked Bulk</label>
+
+        <hr class="m-v7-divider" />
+
+        <div id="regSuccessBanner" class="hidden" style="margin-bottom:18px;border-radius:12px;background:var(--emerald-bg);border:1px solid var(--emerald);padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px;">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span style="font-size:1.2rem;">✅</span>
+            <div>
+              <strong id="regSuccessTitle" class="text-emerald" style="font-size:0.88rem;">Kitchen is Live!</strong>
+              <div id="regSuccessSub" class="muted-xs">Synced with CloudKitchen 24/7 Fleet &amp; delivery partners.</div>
+            </div>
           </div>
-          <div class="full-span">
-            <button type="submit" class="btn btn-emerald btn-block">🚀 Register Business &amp; Go Live</button>
+          <button type="button" class="btn btn-outline btn-xs" onclick="document.getElementById('regSuccessBanner').classList.add('hidden')">✕</button>
+        </div>
+
+        <form id="registerVendorForm" style="display:flex;flex-direction:column;gap:22px;">
+          <!-- Section 1: Business & Owner Profile -->
+          <div>
+            <p class="m-section-eyebrow">1. Business &amp; Owner Profile</p>
+            <div class="form-grid">
+              <div class="m-field-v7">
+                <label for="regName">Kitchen / Business Name <span class="m-req">*</span></label>
+                <div class="m-input-box has-left">
+                  <span class="m-icon-left"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/></svg></span>
+                  <input type="text" id="regName" placeholder="e.g. Karachi Biryani &amp; Frozen House" required />
+                </div>
+              </div>
+
+              <div class="m-field-v7">
+                <label for="regType">Business Type <span class="m-req">*</span></label>
+                <div class="m-input-box"><select id="regType" required></select></div>
+              </div>
+
+              <div class="m-field-v7">
+                <label for="regOwner">Owner / Chef Name <span class="m-req">*</span></label>
+                <div class="m-input-box has-left">
+                  <span class="m-icon-left"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+                  <input type="text" id="regOwner" placeholder="Full legal or chef name" required />
+                </div>
+              </div>
+
+              <div class="m-field-v7">
+                <label for="regEmail">Business Email <span class="m-req">*</span></label>
+                <div class="m-input-box has-left">
+                  <span class="m-icon-left"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg></span>
+                  <input type="email" id="regEmail" placeholder="kitchen@yourdomain.com" required />
+                </div>
+              </div>
+
+              <div class="m-field-v7">
+                <label for="regPhone">Phone Number <span class="m-req">*</span></label>
+                <div class="m-input-box has-left">
+                  <span class="m-icon-left"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span>
+                  <input type="text" id="regPhone" placeholder="416-555-0199" required />
+                </div>
+              </div>
+
+              <div class="m-field-v7">
+                <label for="regComm">Agreed Platform Commission (%)</label>
+                <div class="m-input-box has-right">
+                  <input type="number" id="regComm" step="0.5" min="5" max="35" value="14" required />
+                  <span class="m-icon-right"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="19" x2="5" y1="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg></span>
+                </div>
+              </div>
+            </div>
           </div>
+
+          <!-- Section 2: Kitchen Location & Delivery Coordinates -->
+          <div class="m-inset-panel">
+            <p class="m-section-eyebrow">2. Kitchen Location &amp; Delivery Coordinates</p>
+            <div style="display:flex;flex-direction:column;gap:14px;">
+              <div class="m-field-v7">
+                <label for="regAddr">Kitchen Street Address <span class="m-req">*</span></label>
+                <div class="m-input-box has-left">
+                  <span class="m-icon-left"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg></span>
+                  <input type="text" id="regAddr" value="410 Dundas St W, Toronto, ON" required />
+                </div>
+              </div>
+              <div class="form-grid">
+                <div class="m-field-v7"><label for="regCity">City</label><div class="m-input-box"><input type="text" id="regCity" value="Toronto" required /></div></div>
+                <div class="m-field-v7"><label for="regRegion">Province / State (Tax Region)</label><div class="m-input-box"><select id="regRegion"></select></div></div>
+                <div class="m-field-v7"><label for="regLat">Google Latitude</label><div class="m-input-box"><input type="number" id="regLat" step="0.0001" value="43.6540" required /></div></div>
+                <div class="m-field-v7"><label for="regLng">Google Longitude</label><div class="m-input-box"><input type="number" id="regLng" step="0.0001" value="-79.3945" required /></div></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Section 3: Operating Hours & Storefront Story -->
+          <div>
+            <p class="m-section-eyebrow">3. Operating Hours &amp; Storefront Story</p>
+            <div style="display:flex;flex-direction:column;gap:14px;">
+              <div class="form-grid">
+                <div class="m-field-v7">
+                  <label for="regWeekdayHrs">Weekday Working Hours (Mon–Fri)</label>
+                  <div class="m-input-box has-left">
+                    <span class="m-icon-left"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
+                    <input type="text" id="regWeekdayHrs" value="09:00 AM - 11:00 PM" required />
+                  </div>
+                </div>
+                <div class="m-field-v7">
+                  <label for="regWeekendHrs">Weekend Working Hours (Sat–Sun)</label>
+                  <div class="m-input-box has-left">
+                    <span class="m-icon-left"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
+                    <input type="text" id="regWeekendHrs" value="10:00 AM - 11:30 PM" required />
+                  </div>
+                </div>
+              </div>
+              <div class="m-field-v7">
+                <label for="regPickupNotes">Customer Self-Pickup Instructions</label>
+                <div class="m-input-box"><input type="text" id="regPickupNotes" value="Ring front pickup bell and show your CloudKitchen order #" /></div>
+              </div>
+              <div class="m-field-v7">
+                <label for="regBio">Kitchen Story / Bio</label>
+                <textarea id="regBio" rows="2" placeholder="Family recipes, 100% Halal, fresh daily + frozen party boxes..."></textarea>
+              </div>
+            </div>
+          </div>
+
+          <!-- Section 4: Interactive Mantine Service Capability Switch Cards -->
+          <div>
+            <p class="m-section-eyebrow">4. Service Capabilities</p>
+            <input type="checkbox" id="reg247" checked class="hidden" />
+            <input type="checkbox" id="regCatering" checked class="hidden" />
+            <input type="checkbox" id="regFrozen" checked class="hidden" />
+            <div class="m-cap-grid">
+              <div class="m-switch-card active" data-switch-target="reg247" role="switch" aria-checked="true" tabindex="0">
+                <div>
+                  <div class="m-switch-title">24/7 Operations</div>
+                  <div class="m-switch-desc">Late-night fleet orders</div>
+                </div>
+                <div class="m-switch-track"><span class="m-switch-thumb"></span></div>
+              </div>
+              <div class="m-switch-card active" data-switch-target="regCatering" role="switch" aria-checked="true" tabindex="0">
+                <div>
+                  <div class="m-switch-title">Catering &amp; Buffets</div>
+                  <div class="m-switch-desc">Large event pre-bookings</div>
+                </div>
+                <div class="m-switch-track"><span class="m-switch-thumb"></span></div>
+              </div>
+              <div class="m-switch-card active" data-switch-target="regFrozen" role="switch" aria-checked="true" tabindex="0">
+                <div>
+                  <div class="m-switch-title">Frozen Uncooked Bulk</div>
+                  <div class="m-switch-desc">Ready-to-cook party packs</div>
+                </div>
+                <div class="m-switch-track"><span class="m-switch-thumb"></span></div>
+              </div>
+            </div>
+          </div>
+
+          <button type="submit" class="m-btn-teal-grad">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></svg>
+            <span>Register Business &amp; Go Live</span>
+          </button>
         </form>
       </div>
     </section>

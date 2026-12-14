@@ -508,34 +508,50 @@ function renderLiveMenuBuilder() {
   } else {
     const delQuotes = r.partner_quotes.filter((q) => q.partner_id !== "self_pickup");
     $("builderPartnerPicker").innerHTML = `
-      <div class="kitchen-group-box">
-        <strong style="font-size:0.8rem;display:block;margin-bottom:6px;">🚚 Choose Delivery Partner</strong>
-        <div style="display:flex;flex-direction:column;gap:5px;">
-          ${delQuotes.map((q) => `
-            <div class="partner-option ${ck.selectedPartnerId === q.partner_id ? "selected" : ""}" style="padding:7px 9px;" onclick="pickDeliveryPartner('${esc(q.partner_id)}')">
-              <div><strong style="font-size:0.79rem;">${esc(q.short)}</strong><span class="muted-xs"> · ${esc(q.eta_label)}</span></div>
-              <strong class="mono" style="font-size:0.8rem;">${fmt(q.delivery_fee)}</strong>
+      <div class="qsr-section-box">
+        <div style="display:flex;align-items:center;gap:7px;margin-bottom:9px;">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2.2"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>
+          <strong style="font-size:0.82rem;">Choose Delivery Partner</strong>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:7px;">
+          ${delQuotes.map((q, idx) => `
+            <div class="qsr-partner-card ${ck.selectedPartnerId === q.partner_id ? "selected" : ""}" onclick="pickDeliveryPartner('${esc(q.partner_id)}')">
+              <div style="display:flex;align-items:center;gap:9px;min-width:0;">
+                <div class="qsr-radio"><span class="qsr-radio-dot"></span></div>
+                <div style="min-width:0;">
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <strong style="font-size:0.84rem;line-height:1.2;">${esc(q.short)}</strong>
+                    ${idx === 0 ? `<span class="qsr-best-badge">⚡ Best</span>` : ""}
+                  </div>
+                  <div class="muted-xs" style="margin-top:2px;">${esc(q.eta_label)}</div>
+                </div>
+              </div>
+              <strong class="mono" style="font-size:0.85rem;flex-shrink:0;">${fmt(q.delivery_fee)}</strong>
             </div>`).join("")}
         </div>
       </div>`;
   }
 
   $("builderTipSection").classList.remove("hidden");
-  $("builderTipHeading").textContent = isPickup ? "💚 Kitchen Staff Tip (Optional)" : "💚 Easy Driver Tip";
+  $("builderTipHeading").textContent = isPickup ? "Kitchen Staff Tip" : "Easy Driver Tip";
   $("builderTipAmtLabel").textContent = fmt(p.tipAmount);
-  document.querySelectorAll("#builderTipPills .tip-pill").forEach((b) => b.classList.toggle("active", Number(b.dataset.tipPct) === ck.tipPct));
+  document.querySelectorAll("#builderTipPills .qsr-tip-seg").forEach((b) => b.classList.toggle("active", Number(b.dataset.tipPct) === ck.tipPct));
 
   $("builderTotalsBox").innerHTML = `
-    <div style="display:flex;justify-content:space-between;font-size:0.8rem;"><span>Food Subtotal</span><span class="mono">${fmt(c.subtotal)}</span></div>
-    ${p.totalDisc > 0 ? `<div style="display:flex;justify-content:space-between;font-size:0.8rem;" class="text-emerald"><span>Savings / Promo</span><span class="mono">-${fmt(p.totalDisc)}</span></div>` : ""}
-    <div style="display:flex;justify-content:space-between;font-size:0.8rem;"><span>${isPickup ? "Self-Pickup" : `Delivery (${esc(p.quote.short)})`}</span><span class="mono">${p.quote.delivery_fee === 0 ? "FREE" : fmt(p.quote.delivery_fee)}</span></div>
-    <div style="display:flex;justify-content:space-between;font-size:0.8rem;"><span>Tax + Tip (${ck.tipPct}%)</span><span class="mono">${fmt(p.tax + p.tipAmount)}</span></div>
-    <div style="display:flex;justify-content:space-between;font-size:0.98rem;font-weight:800;padding-top:6px;border-top:1px solid var(--border);">
-      <span>Grand Total</span><span class="mono text-emerald">${fmt(p.grand)}</span>
+    <div style="display:flex;flex-direction:column;gap:5px;font-size:0.83rem;">
+      <div style="display:flex;justify-content:space-between;"><span class="muted">Food Subtotal</span><strong class="mono">${fmt(c.subtotal)}</strong></div>
+      ${p.totalDisc > 0 ? `<div style="display:flex;justify-content:space-between;" class="text-emerald"><span>Savings / Promo</span><strong class="mono">-${fmt(p.totalDisc)}</strong></div>` : ""}
+      <div style="display:flex;justify-content:space-between;"><span class="muted">${isPickup ? "Self-Pickup" : `Delivery (${esc(p.quote.short)})`}</span><strong class="mono">${p.quote.delivery_fee === 0 ? "FREE" : fmt(p.quote.delivery_fee)}</strong></div>
+      <div style="display:flex;justify-content:space-between;"><span class="muted">Tax + Tip (${ck.tipPct}%)</span><strong class="mono">${fmt(p.tax + p.tipAmount)}</strong></div>
+    </div>
+    <div class="qsr-receipt-dashed"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+      <strong style="font-size:0.96rem;">Grand Total</strong>
+      <span class="qsr-grand-total">${fmt(p.grand)}</span>
     </div>`;
 
   $("btnBuilderCheckout").disabled = false;
-  $("btnBuilderCheckout").textContent = `Review Order & Pay ${fmt(p.grand)} →`;
+  $("btnBuilderCheckoutText").textContent = `Review Order & Pay ${fmt(p.grand)}`;
 }
 
 function renderCart() {
@@ -652,11 +668,17 @@ function renderStep1Review() {
     : `<div style="margin-top:10px;">
         <strong style="font-size:0.85rem;display:block;margin-bottom:6px;">🚚 Select Delivery Service Partner:</strong>
         <div class="grid-2" style="gap:8px;">
-          ${r.partner_quotes.filter((q) => q.partner_id !== "self_pickup").map((q) => `
-            <div class="partner-option ${ck.selectedPartnerId === q.partner_id ? "selected" : ""}" onclick="pickDeliveryPartner('${esc(q.partner_id)}')">
-              <div>
-                <strong style="font-size:0.84rem;">${esc(q.name)}</strong>
-                <div class="muted-xs">Est. Arrival: <strong>${esc(q.arrival_window)}</strong> (${esc(q.eta_label)})</div>
+          ${r.partner_quotes.filter((q) => q.partner_id !== "self_pickup").map((q, idx) => `
+            <div class="qsr-partner-card ${ck.selectedPartnerId === q.partner_id ? "selected" : ""}" onclick="pickDeliveryPartner('${esc(q.partner_id)}')">
+              <div style="display:flex;align-items:center;gap:9px;min-width:0;">
+                <div class="qsr-radio"><span class="qsr-radio-dot"></span></div>
+                <div style="min-width:0;">
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <strong style="font-size:0.84rem;">${esc(q.name)}</strong>
+                    ${idx === 0 ? `<span class="qsr-best-badge">⚡ Best</span>` : ""}
+                  </div>
+                  <div class="muted-xs">Arrival: <strong>${esc(q.arrival_window)}</strong> (${esc(q.eta_label)})</div>
+                </div>
               </div>
               <strong class="mono">${fmt(q.delivery_fee)}</strong>
             </div>`).join("")}
@@ -995,7 +1017,7 @@ function bindEvents() {
   $("btnOpenProfile").addEventListener("click", openProfileModal);
   $("btnToggleNewUser").addEventListener("click", () => $("newUserForm").classList.toggle("hidden"));
 
-  document.querySelectorAll("#builderTipPills .tip-pill").forEach((b) => {
+  document.querySelectorAll("#builderTipPills .qsr-tip-seg").forEach((b) => {
     b.addEventListener("click", () => { ck.tipPct = Number(b.dataset.tipPct); renderLiveMenuBuilder(); });
   });
 

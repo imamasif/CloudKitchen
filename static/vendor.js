@@ -237,12 +237,26 @@ document.addEventListener("DOMContentLoaded", () => {
         }),
       });
       vp.activeVendorId = created.vendor_id;
-      $("registerVendorForm").reset();
+      $("regSuccessTitle").textContent = `${created.name} is Now Live!`;
+      $("regSuccessSub").textContent = `Synced with CloudKitchen 24/7 Fleet & delivery partners in ${created.city}.`;
+      $("regSuccessBanner").classList.remove("hidden");
       toast(`🎉 Welcome ${created.name}! Your kitchen is now LIVE across CloudKitchen.`);
       await loadVendorPortal();
     } catch (err) {
       toast(err.message, true);
     }
+  });
+
+  document.querySelectorAll(".m-switch-card[data-switch-target]").forEach((card) => {
+    const toggle = () => {
+      const cb = $(card.dataset.switchTarget);
+      if (!cb) return;
+      cb.checked = !cb.checked;
+      card.classList.toggle("active", cb.checked);
+      card.setAttribute("aria-checked", String(cb.checked));
+    };
+    card.addEventListener("click", toggle);
+    card.addEventListener("keydown", (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); toggle(); } });
   });
 
   loadVendorPortal();
