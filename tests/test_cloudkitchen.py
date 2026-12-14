@@ -70,6 +70,12 @@ def test_all_three_portals_render_ok(client: TestClient) -> None:
     header_html = home.split("</header>")[0]
     assert 'href="/vendor"' not in header_html
     assert 'href="/admin"' not in header_html
+    # Visual Catering Studio: open/close vendor accordions + photo picker (no blind dropdown or raw Requested Dishes input)
+    assert 'id="catVendorAccordions"' in home
+    assert 'id="catDishSearch"' in home
+    assert 'id="catPickedChips"' in home
+    assert 'id="catDishes"' not in home
+    assert 'id="catVendor"' not in home
 
 
 def test_vendor_registration_builtin_photo_and_admin_revocation(client: TestClient) -> None:
@@ -402,3 +408,50 @@ def test_vendor_login_live_cart_radar_handoff_briefing_and_billing_statement(cli
     # 8. Logout invalidates token
     assert client.post("/api/vendor/auth/logout", headers=hdrs).status_code == 200
     assert client.get("/api/vendor/auth/me", headers=hdrs).status_code == 401
+
+
+def test_multi_vendor_separate_delivery_notice_and_auto_split_per_vendor_invoice(client: TestClient) -> None:
+    # 1. Single vendor cart -> no multi-vendor delivery warning
+    c1 = client.put("/api/cart?lat=43.6532&lng=-79.3832", json={"user_id": "USR-1003", "menu_item_id": "ITM-001", "quantity": 2}).json()
+    assert c1["routing"]["vendor_count"] == 1
+    assert c1["routing"]["multi_vendor_delivery_notice"] == ""
+    q1 = next(q for q in c1["routing"]["partner_quotes"] if q["partner_id"] == "cloudkitchen_fleet")
+    assert len(q1["vendor_delivery_fees"]) == 1
+    assert q1["extra_multi_vendor_fee"] == 0.0
+
+    # 2. Add 2nd vendor at a different location -> separate delivery fee + explicit notice
+    c2 = client.put("/api/cart?lat=43.6532&lng=-79.3832", json={"user_id": "USR-1003", "menu_item_id": "ITM-008", "quantity": 1}).json()
+    assert c2["routing"]["vendor_count"] == 2
+    assert "separate delivery" in c2["routing"]["multi_vendor_delivery_notice"].lower()
+    q2 = next(q for q in c2["routing"]["partner_quotes"] if q["partner_id"] == "cloudkitchen_fleet")
+    assert len(q2["vendor_delivery_fees"]) == 2
+    assert q2["delivery_fee"] > q1["delivery_fee"]
+    assert q2["extra_multi_vendor_fee"] > 0.0
+    assert round(sum(v["delivery_fee"] for v in q2["vendor_delivery_fees"]), 2) == q2["delivery_fee"]
+
+    # 3. Checkout with ONE single tip ($6.00) -> penny-exact per-vendor invoice split (delivery + GST/HST + auto-split tip)
+    chk = client.post(
+        "/api/checkout",
+        json={
+            "user_id": "USR-1003",
+            "customer_name": "Priya Sharma",
+            "customer_email": "priya.sharma@example.ca",
+            "delivery_address": "88 Queens Quay W, Toronto, ON",
+            "city": "Toronto",
+            "region": "ON",
+            "customer_lat": 43.6532,
+            "customer_lng": -79.3832,
+            "fulfillment_mode": "DELIVERY",
+            "delivery_partner_id": "cloudkitchen_fleet",
+            "tip_amount": 6.00,
+        },
+    )
+    assert chk.status_code == 201
+    order = chk.json()
+    invs = order["vendor_invoices"]
+    assert len(invs) == 2
+    assert all(vi["delivery_fee"] > 0 and vi["tax_amount"] > 0 and vi["tip_share"] > 0 for vi in invs)
+    assert round(sum(vi["delivery_fee"] for vi in invs), 2) == order["delivery_fee"]
+    assert round(sum(vi["tax_amount"] for vi in invs), 2) == order["tax_amount"]
+    assert round(sum(vi["tip_share"] for vi in invs), 2) == 6.00
+    assert round(sum(vi["vendor_invoice_total"] for vi in invs), 2) == order["grand_total"]

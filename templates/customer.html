@@ -105,7 +105,7 @@
         <div class="ck-nav-group-label">Customer Care</div>
         <div class="ck-nav-list">
           <button type="button" class="ck-nav-item" data-nav="my_orders">
-            <span class="ck-nav-left"><span>📦</span> <span>My Orders</span></span>
+            <span class="ck-nav-left"><span>📦</span> <span>My Orders &amp; Invoices</span></span>
           </button>
           <button type="button" class="ck-nav-item" data-nav="feedback">
             <span class="ck-nav-left"><span>⭐</span> <span>Feedback &amp; Reviews</span></span>
@@ -116,8 +116,8 @@
       <!-- Guarantee Card -->
       <div style="margin-top:auto;">
         <div class="m-inset-panel" style="padding:12px;">
-          <strong style="font-size:0.78rem;display:block;margin-bottom:4px;">🛡️ Service Guarantee</strong>
-          <p class="muted-xs">Live ready times, Delivery or Free Self-Pickup, and instant support for any missing, delayed, or misjudged dish.</p>
+          <strong style="font-size:0.78rem;display:block;margin-bottom:4px;">🛡️ Transparent Pricing</strong>
+          <p class="muted-xs">Order from 1 kitchen for standard delivery, or mix multiple kitchens with clear per-kitchen delivery, GST/HST &amp; automatic single-tip split.</p>
         </div>
       </div>
     </aside>
@@ -131,7 +131,7 @@
             FRESH HOME CHEFS · RESTAURANTS · BAKERIES · CATERING
           </span>
           <h1>Delicious Food, Clear Working Hours &amp; Seamless Delivery or Pickup.</h1>
-          <p>Order BBQ, Biryani, Curries, Paan, Chai, Mithai, Dry Snacks &amp; Frozen Uncooked trays across multiple nearby kitchens in one single cart.</p>
+          <p>Order BBQ, Biryani, Curries, Paan, Chai, Mithai, Dry Snacks &amp; Frozen Uncooked trays — with transparent per-kitchen invoices, GST/HST, and automatic single-tip splitting.</p>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;">
             <button type="button" class="btn btn-primary" onclick="document.getElementById('dishGrid').scrollIntoView({behavior:'smooth'})">🔥 Explore Dishes</button>
             <button type="button" class="btn btn-emerald" id="btnHeroBookCatering">🎉 Pre-Book Catering</button>
@@ -144,7 +144,7 @@
         <div class="card-head">
           <div>
             <h2>🏪 Nearby Kitchens &amp; Working Hours</h2>
-            <p class="muted">Sorted closest to your location. Click <strong>Hours &amp; Menu</strong> to view complete weekly schedules and full dishes.</p>
+            <p class="muted">Sorted closest to your location. Click a kitchen to filter its menu, or <strong>Hours &amp; Menu</strong> to view full schedules.</p>
           </div>
           <button type="button" class="btn btn-outline btn-sm hidden" id="btnClearVendorFilter">Show All Kitchens</button>
         </div>
@@ -154,7 +154,7 @@
       <!-- Category Filter Pills -->
       <div id="categoryPills" class="cat-scroll"></div>
 
-      <!-- Split Workspace: Dish Cards (Left) + QSR Category-by-Category Order Summary Card (Right) -->
+      <!-- Split Workspace: Dish Cards (Left) + QSR Per-Vendor Order Summary Card (Right) -->
       <div class="menu-builder-layout">
         <div>
           <div class="card-head">
@@ -167,7 +167,7 @@
           <section id="dishGrid" class="dish-grid"></section>
         </div>
 
-        <!-- Sticky QSR Order & Ready Time Card (Grouped Course-by-Course!) -->
+        <!-- Sticky QSR Order & Ready Time Card (Highlighted by Vendor + Course Sections!) -->
         <aside class="card live-builder-sidebar qsr-card" aria-label="Your Order Summary">
           <div class="builder-head">
             <div style="display:flex;align-items:center;gap:11px;min-width:0;">
@@ -175,7 +175,7 @@
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>
               </div>
               <div style="min-width:0;">
-                <h3 style="font-size:1.02rem;font-weight:800;line-height:1.2;">My Menu &amp; Ready Time</h3>
+                <h3 style="font-size:1.02rem;font-weight:800;line-height:1.2;">My Menu &amp; Invoice Preview</h3>
                 <p id="builderSubMeta" class="muted-xs" style="margin-top:2px;">0 item(s) · Add dishes on the left</p>
               </div>
             </div>
@@ -192,15 +192,16 @@
             <div id="builderGroupedItems"></div>
             <div id="builderPartnerPicker"></div>
 
-            <!-- Easy Tip & Promo -->
+            <!-- Easy Single Tip & Promo (Auto-Split Across Kitchens) -->
             <div id="builderTipSection" class="qsr-section-box hidden" style="background:var(--surface);">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:9px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
                 <div style="display:flex;align-items:center;gap:6px;">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="#0d9488" stroke="#0d9488" stroke-width="2"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
-                  <strong style="font-size:0.82rem;" id="builderTipHeading">Easy Driver Tip</strong>
+                  <strong style="font-size:0.82rem;" id="builderTipHeading">Single Tip (Auto-Split)</strong>
                 </div>
                 <span id="builderTipAmtLabel" class="mono text-emerald" style="font-size:0.83rem;font-weight:800;">$0.00</span>
               </div>
+              <div id="builderTipAutoSplitHint" class="muted-xs" style="margin-bottom:8px;">One easy tip — automatically split across kitchens if ordering from more than one.</div>
               <div class="qsr-tip-track" id="builderTipPills">
                 <button type="button" class="qsr-tip-seg" data-tip-pct="0">No Tip</button>
                 <button type="button" class="qsr-tip-seg" data-tip-pct="10">10%</button>
@@ -256,7 +257,7 @@
       <div>
         <h4>Customer Care</h4>
         <ul>
-          <li><button type="button" class="footer-link" onclick="handleLeftNav('my_orders')">Track My Orders</button></li>
+          <li><button type="button" class="footer-link" onclick="handleLeftNav('my_orders')">Track My Orders &amp; Invoices</button></li>
           <li><button type="button" class="footer-link" onclick="handleLeftNav('feedback')">Share Service Feedback</button></li>
           <li><span class="muted-xs">Delivery: SkipTheDishes · Uber Eats · DoorDash · 24/7 Fleet</span></li>
           <li><span class="muted-xs">100% End-to-End Service Guarantee</span></li>
@@ -292,7 +293,7 @@
       <div class="modal-head">
         <div>
           <h2>📍 Choose Delivery / Pickup Location</h2>
-          <p class="muted">We rank nearby kitchens by GPS distance for faster, hotter delivery.</p>
+          <p class="muted">We rank nearby kitchens by GPS distance for faster, lower-cost delivery.</p>
         </div>
         <button type="button" class="btn btn-outline btn-sm" data-close="locationModal">✕</button>
       </div>
@@ -353,7 +354,7 @@
       <div class="drawer-body">
         <div class="m-fulfillment-switch" id="drawerFulfillmentSwitch">
           <button type="button" class="active" data-mode="DELIVERY">🚚 Delivery</button>
-          <button type="button" data-mode="SELF_PICKUP">🏃 Self-Pickup ($0)</button>
+          <button type="button" class="btn-pickup" data-mode="SELF_PICKUP">🏃 Self-Pickup ($0)</button>
         </div>
         <div id="mixMatchEtaBanner"></div>
         <div id="cartItemsList"></div>
@@ -362,61 +363,141 @@
       <div class="drawer-footer">
         <div style="display:flex;justify-content:space-between;font-size:0.88rem;"><span>Food Subtotal</span><strong id="cartSubtotalVal" class="mono">$0.00</strong></div>
         <div style="display:flex;justify-content:space-between;font-size:0.84rem;" class="text-emerald"><span>Savings</span><strong id="cartLoyaltyVal" class="mono">-$0.00</strong></div>
-        <button type="button" class="m-btn-pill-teal" id="btnProceedCheckout" disabled>Review Order &amp; Pay →</button>
+        <button type="button" class="m-btn-pill-teal" id="btnProceedCheckout" disabled>Review Invoice &amp; Pay →</button>
       </div>
     </aside>
   </div>
 
-  <!-- ==================== MODAL: 4-STEP ORDER REVIEW (COURSE-BY-COURSE), PAYMENT, LIVE TRACKER & FEEDBACK ==================== -->
+  <!-- ==================== MODAL: 4-STEP ORDER REVIEW, EASY MANTINE PAYMENT, LIVE TRACKER & FEEDBACK ==================== -->
   <div id="checkoutModal" class="modal-backdrop hidden">
-    <div class="modal-card" style="max-width:880px;">
+    <div class="modal-card" style="max-width:920px;">
       <div class="modal-head">
         <div>
-          <h2>🔒 Review Order, Ready Time, Payment &amp; Live Tracking</h2>
-          <p class="muted">Review every item organized by food category, choose Delivery or Self-Pickup, pay securely, and share feedback once complete.</p>
+          <h2>🔒 Review Order, Per-Vendor Invoice, Payment &amp; Live Tracking</h2>
+          <p class="muted">Clear vendor-by-vendor sections with separate delivery, GST/HST, and one automatic tip split.</p>
         </div>
         <button type="button" class="btn btn-outline btn-sm" data-close="checkoutModal">✕</button>
       </div>
       <div class="modal-body">
         <div class="m-stepper" id="orderWizardStepper">
-          <div class="m-step active" data-wstep="1"><span>1</span> Review &amp; Ready Time</div>
-          <div class="m-step" data-wstep="2"><span>2</span> Payment &amp; Submit</div>
+          <div class="m-step active" data-wstep="1"><span>1</span> Review &amp; Delivery</div>
+          <div class="m-step" data-wstep="2"><span>2</span> Easy Payment &amp; Invoice</div>
           <div class="m-step" data-wstep="3"><span>3</span> Live Order Progress</div>
           <div class="m-step" data-wstep="4"><span>4</span> Service Feedback</div>
         </div>
 
-        <!-- STEP 1: CATEGORY-BY-CATEGORY ORDER REVIEW & DELIVERY vs SELF-PICKUP -->
+        <!-- STEP 1: PER-VENDOR & COURSE ORDER REVIEW + MULTI-VENDOR DELIVERY NOTICE -->
         <div class="step-panel active" data-wpanel="1">
           <div class="m-fulfillment-switch" id="modalFulfillmentSwitch" style="margin-bottom:14px;">
             <button type="button" class="active" data-mode="DELIVERY">🚚 Delivery Service (Skip / Uber / DoorDash / 24/7 Fleet)</button>
-            <button type="button" class="btn-pickup" data-mode="SELF_PICKUP">🏃 Self-Pickup ($0 Fee · Ready Faster)</button>
+            <button type="button" class="btn-pickup" data-mode="SELF_PICKUP">🏃 Self-Pickup ($0 Fee · Save on Multi-Vendor Delivery)</button>
           </div>
           <div id="step1ReviewContent"></div>
           <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px;">
             <button type="button" class="btn btn-outline" data-close="checkoutModal">← Edit Menu</button>
-            <button type="button" class="btn btn-primary" id="btnWizardToStep2">Continue to Payment →</button>
+            <button type="button" class="m-btn-teal-grad" style="width:auto;padding:0 22px;" id="btnWizardToStep2">Continue to Payment &amp; Invoice →</button>
           </div>
         </div>
 
-        <!-- STEP 2: PAYMENT -->
+        <!-- STEP 2: EASY-FILL MANTINE v7 PAYMENT FORM + LIVE PER-VENDOR INVOICE -->
         <form id="checkoutForm" class="step-panel" data-wpanel="2">
           <div id="checkoutEtaSummary" style="margin-bottom:12px;"></div>
-          <div class="form-grid">
-            <div class="m-field-v7"><label for="chkName">Your Full Name <span class="m-req">*</span></label><div class="m-input-box"><input type="text" id="chkName" required /></div></div>
-            <div class="m-field-v7"><label for="chkEmail">Email for Receipt &amp; Tracking <span class="m-req">*</span></label><div class="m-input-box"><input type="email" id="chkEmail" required /></div></div>
-            <div class="m-field-v7 full-span" id="chkAddrWrap"><label for="chkAddress">Delivery Street Address <span class="m-req">*</span></label><div class="m-input-box"><input type="text" id="chkAddress" required /></div></div>
-            <div class="m-field-v7"><label for="chkCity">City</label><div class="m-input-box"><input type="text" id="chkCity" value="Toronto" required /></div></div>
-            <div class="m-field-v7"><label for="chkRegion">Province / US State (Auto GST/HST)</label><div class="m-input-box"><select id="chkRegion"></select></div></div>
-            <div class="m-field-v7"><label for="chkPromo">Promo Code (WELCOME10 / PARTY15)</label><div class="m-input-box"><input type="text" id="chkPromo" placeholder="WELCOME10" /></div></div>
-            <div class="m-field-v7"><label for="chkTip">Tip (CAD $)</label><div class="m-input-box"><input type="number" id="chkTip" step="0.50" min="0" value="5.00" /></div></div>
-            <div class="m-field-v7"><label for="chkCardBrand">Card Network</label><div class="m-input-box"><select id="chkCardBrand"><option value="Visa">Visa</option><option value="Mastercard">Mastercard</option><option value="Amex">American Express</option></select></div></div>
-            <div class="m-field-v7"><label for="chkCardNumber">Card Number (Tokenized Demo)</label><div class="m-input-box"><input type="text" id="chkCardNumber" value="4242 4242 4242 4242" required /></div></div>
-            <div class="m-field-v7 full-span"><label for="chkInstructions">Kitchen / Pickup / Delivery Notes</label><div class="m-input-box"><input type="text" id="chkInstructions" placeholder="Medium spice, separate chutneys, ring buzzer" /></div></div>
+
+          <!-- Section 1: Contact & Delivery -->
+          <div class="m-form-section-card">
+            <div class="m-form-section-head">
+              <strong style="font-size:0.88rem;"><span class="m-step-num">1</span>Contact &amp; Delivery Details</strong>
+              <button type="button" class="m-quick-chip" id="btnQuickFillCustomer">⚡ Fill Saved Details</button>
+            </div>
+            <div class="form-grid">
+              <div class="m-field-v7">
+                <label for="chkName">Full Name <span class="m-req">*</span></label>
+                <div class="m-input-box has-left">
+                  <span class="m-icon-left"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+                  <input type="text" id="chkName" placeholder="Your full name" required />
+                </div>
+              </div>
+              <div class="m-field-v7">
+                <label for="chkEmail">Receipt Email <span class="m-req">*</span></label>
+                <div class="m-input-box has-left">
+                  <span class="m-icon-left"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg></span>
+                  <input type="email" id="chkEmail" placeholder="you@example.ca" required />
+                </div>
+              </div>
+              <div class="m-field-v7 full-span" id="chkAddrWrap">
+                <label for="chkAddress">Delivery Street Address <span class="m-req">*</span></label>
+                <div class="m-input-box has-left">
+                  <span class="m-icon-left"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg></span>
+                  <input type="text" id="chkAddress" placeholder="120 Adelaide St W, Suite 400" required />
+                </div>
+              </div>
+              <div class="m-field-v7">
+                <label for="chkCity">City</label>
+                <div class="m-input-box"><input type="text" id="chkCity" value="Toronto" required /></div>
+              </div>
+              <div class="m-field-v7">
+                <label for="chkRegion">Province / State (Auto GST/HST)</label>
+                <div class="m-input-box"><select id="chkRegion"></select></div>
+              </div>
+              <div class="m-field-v7 full-span">
+                <label for="chkInstructions">Kitchen / Delivery Notes (Optional)</label>
+                <div class="m-input-box"><input type="text" id="chkInstructions" placeholder="e.g. Medium spice, separate chutneys, ring buzzer #204" /></div>
+              </div>
+            </div>
           </div>
-          <div id="checkoutPriceBreakdown" class="card" style="margin-top:14px;background:var(--surface-subtle);"></div>
-          <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:10px;">
+
+          <!-- Section 2: Single Easy Tip (Auto-Split) & 1-Click Promo -->
+          <div class="m-form-section-card">
+            <div class="m-form-section-head">
+              <strong style="font-size:0.88rem;"><span class="m-step-num">2</span>Single Tip &amp; Promo Code</strong>
+              <span class="badge badge-emerald">✨ 1 Tip — Auto-Split Across Vendors</span>
+            </div>
+            <div class="form-grid">
+              <div class="m-field-v7">
+                <label for="chkTip">Total Tip (CAD $) — Enter Once Only</label>
+                <div class="m-input-box"><input type="number" id="chkTip" step="0.50" min="0" value="5.00" /></div>
+                <div class="m-chip-row" id="chkTipPresetRow">
+                  <button type="button" class="m-quick-chip" data-chk-tip-pct="0">No Tip</button>
+                  <button type="button" class="m-quick-chip" data-chk-tip-pct="10">10%</button>
+                  <button type="button" class="m-quick-chip active" data-chk-tip-pct="15">15%</button>
+                  <button type="button" class="m-quick-chip" data-chk-tip-pct="20">20%</button>
+                </div>
+              </div>
+              <div class="m-field-v7">
+                <label for="chkPromo">Promo Code (1-Click Apply)</label>
+                <div class="m-input-box"><input type="text" id="chkPromo" placeholder="WELCOME10 or PARTY15" /></div>
+                <div class="m-chip-row">
+                  <button type="button" class="m-quick-chip" data-quick-promo="WELCOME10">WELCOME10 (-10%)</button>
+                  <button type="button" class="m-quick-chip" data-quick-promo="PARTY15">PARTY15 (-15%)</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Section 3: Payment Card -->
+          <div class="m-form-section-card">
+            <div class="m-form-section-head">
+              <strong style="font-size:0.88rem;"><span class="m-step-num">3</span>Secure Card Payment</strong>
+              <span class="badge badge-subtle">🔒 Tokenized Checkout</span>
+            </div>
+            <div class="form-grid">
+              <div class="m-field-v7">
+                <label for="chkCardBrand">Card Network</label>
+                <div class="m-input-box"><select id="chkCardBrand"><option value="Visa">Visa</option><option value="Mastercard">Mastercard</option><option value="Amex">American Express</option></select></div>
+              </div>
+              <div class="m-field-v7">
+                <label for="chkCardNumber">Card Number (Demo)</label>
+                <div class="m-input-box"><input type="text" id="chkCardNumber" value="4242 4242 4242 4242" required /></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- LIVE PER-VENDOR INVOICE BREAKDOWN (ITEMS + SEPARATE DELIVERY + GST/HST + AUTO-SPLIT TIP) -->
+          <div id="checkoutPriceBreakdown"></div>
+
+          <div style="margin-top:16px;display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;">
             <button type="button" class="btn btn-outline" id="btnWizardBackTo1">← Back to Review</button>
-            <button type="submit" id="btnSubmitOrder" class="m-btn-teal-grad" style="width:auto;padding:0 24px;">💳 Submit Order &amp; Pay Now</button>
+            <button type="submit" id="btnSubmitOrder" class="m-btn-teal-grad" style="width:auto;padding:0 26px;">💳 Submit Order &amp; Pay Now</button>
           </div>
         </form>
 
@@ -429,59 +510,141 @@
     </div>
   </div>
 
-  <!-- ==================== MODAL: PRE-BOOK CATERING (BOOKING MENU) ==================== -->
-  <div id="cateringModal" class="modal-backdrop hidden">
-    <div class="modal-card">
+  <!-- ==================== MODAL: PRINTABLE PER-VENDOR CUSTOMER INVOICE ==================== -->
+  <div id="orderInvoiceModal" class="modal-backdrop hidden">
+    <div class="modal-card" style="max-width:780px;">
       <div class="modal-head">
         <div>
-          <h2>🎉 Pre-Book Catering, Buffets, Picnic &amp; Frozen Bulk</h2>
-          <p class="muted">Schedule your home party, corporate buffet, picnic pack, or frozen uncooked trays with 30% deposit or full pay.</p>
+          <span id="invModalBadge" class="badge badge-emerald">PAID RECEIPT</span>
+          <h2 id="invModalTitle" style="margin-top:5px;">🧾 Order Invoice</h2>
+          <p id="invModalSubtitle" class="muted"></p>
         </div>
-        <button type="button" class="btn btn-outline btn-sm" data-close="cateringModal">✕</button>
+        <button type="button" class="btn btn-outline btn-sm" data-close="orderInvoiceModal">✕</button>
       </div>
-      <form id="cateringForm" class="modal-body form-grid">
-        <div class="m-field-v7 full-span"><label for="catVendor">Select Catering Kitchen <span class="m-req">*</span></label><div class="m-input-box"><select id="catVendor" required></select></div></div>
-        <div class="m-field-v7"><label for="catEventType">Event Type</label><div class="m-input-box"><input type="text" id="catEventType" value="Home Family Party" required /></div></div>
-        <div class="m-field-v7"><label for="catStyle">Service Style</label>
-          <div class="m-input-box">
-            <select id="catStyle">
-              <option value="Full Buffet Setup">Full Buffet Setup ($24.50/guest)</option>
-              <option value="Live BBQ Station">Live BBQ Station ($28.00/guest)</option>
-              <option value="Party Trays Delivery">Party Trays Delivery ($18.50/guest)</option>
-              <option value="Picnic Box Packs">Picnic Box Packs ($15.50/guest)</option>
-              <option value="Frozen Uncooked Bulk">Frozen Uncooked Bulk ($12.75/guest)</option>
-            </select>
-          </div>
-        </div>
-        <div class="m-field-v7"><label for="catDate">Event Date</label><div class="m-input-box"><input type="date" id="catDate" required /></div></div>
-        <div class="m-field-v7"><label for="catTime">Serving / Delivery Time</label><div class="m-input-box"><input type="time" id="catTime" value="18:30" required /></div></div>
-        <div class="m-field-v7"><label for="catGuests">Guests (10–1000)</label><div class="m-input-box"><input type="number" id="catGuests" min="10" max="1000" value="35" required /></div></div>
-        <div class="m-field-v7"><label for="catPayMode">Payment Option</label>
-          <div class="m-input-box">
-            <select id="catPayMode">
-              <option value="DEPOSIT_30">30% Deposit Now</option>
-              <option value="FULL">Pay 100% Full Now</option>
-            </select>
-          </div>
-        </div>
-        <div class="m-field-v7 full-span"><label for="catVenue">Event / Party Venue Address</label><div class="m-input-box"><input type="text" id="catVenue" value="120 Adelaide St W, Toronto, ON" required /></div></div>
-        <div class="m-field-v7 full-span"><label for="catDishes">Requested Dishes</label><div class="m-input-box"><input type="text" id="catDishes" value="Mutton Biryani, Seekh Kabab, Butter Chicken, Frozen Samosas, Meetha Paan, Gulab Jamun" /></div></div>
-        <div class="m-field-v7 full-span"><label for="catNotes">Special Notes</label><div class="m-input-box"><input type="text" id="catNotes" placeholder="Include chafing warmers, plates &amp; separate vegetarian tray" /></div></div>
-        <div class="full-span" style="display:flex;justify-content:flex-end;gap:10px;">
-          <button type="button" class="btn btn-outline" data-close="cateringModal">Cancel</button>
-          <button type="submit" class="m-btn-teal-grad" style="width:auto;padding:0 22px;">🎉 Confirm Catering Booking</button>
-        </div>
-      </form>
+      <div id="invModalBody" class="modal-body"></div>
     </div>
   </div>
 
-  <!-- ==================== MODAL: MY ORDERS (LEFT MENU) ==================== -->
+  <!-- ==================== MODAL: VISUAL CATERING STUDIO (OPEN/CLOSE VENDOR DIVS + PHOTO FOOD PICKER) ==================== -->
+  <div id="cateringModal" class="modal-backdrop hidden">
+    <div class="modal-card" style="max-width:1040px;">
+      <div class="modal-head">
+        <div>
+          <h2>🎉 Visual Catering Menu — Browse Photos &amp; Pick Your Dishes</h2>
+          <p class="muted">Open any kitchen below to see real food photos and click dishes to build your party buffet, picnic pack, or frozen bulk order.</p>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" data-close="cateringModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="m-stepper" id="catWizardStepper">
+          <div class="m-step active" data-cstep="1"><span>1</span> Pick Food by Photos</div>
+          <div class="m-step" data-cstep="2"><span>2</span> Event Date, Guests &amp; Confirm</div>
+        </div>
+
+        <!-- STEP 1: VISUAL OPEN/CLOSE KITCHEN ACCORDIONS & PHOTO FOOD PICKER -->
+        <div class="step-panel active" data-cpanel="1">
+          <input type="hidden" id="catStyle" value="Full Buffet Setup" />
+          <div style="margin-bottom:6px;font-size:0.78rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);">Choose Catering Style</div>
+          <div class="cat-style-grid" id="catStyleCards">
+            <button type="button" class="cat-style-card active" data-cstyle="Full Buffet Setup" data-crate="24.5"><strong>🍽️ Full Buffet Setup</strong><span>$24.50 / guest · Warmers</span></button>
+            <button type="button" class="cat-style-card" data-cstyle="Live BBQ Station" data-crate="28.0"><strong>🔥 Live BBQ Station</strong><span>$28.00 / guest · On-site Grill</span></button>
+            <button type="button" class="cat-style-card" data-cstyle="Party Trays Delivery" data-crate="18.5"><strong>🍱 Party Trays</strong><span>$18.50 / guest · Hot Trays</span></button>
+            <button type="button" class="cat-style-card" data-cstyle="Picnic Box Packs" data-crate="15.5"><strong>🧺 Picnic Box Packs</strong><span>$15.50 / guest · Ready Boxes</span></button>
+            <button type="button" class="cat-style-card" data-cstyle="Frozen Uncooked Bulk" data-crate="12.75"><strong>❄️ Frozen Uncooked</strong><span>$12.75 / guest · Cook Fresh</span></button>
+          </div>
+
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+            <div class="m-input-box has-left" style="flex:1;min-width:220px;">
+              <span class="m-icon-left"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span>
+              <input type="search" id="catDishSearch" placeholder="Search food you want: Biryani, Seekh Kabab, Samosas, Gulab Jamun, Chai, Paan..." autocomplete="off" />
+            </div>
+            <button type="button" class="btn btn-outline btn-xs" id="btnCatExpandAll">Open All Kitchens</button>
+            <button type="button" class="btn btn-outline btn-xs" id="btnCatCollapseAll">Close All</button>
+          </div>
+
+          <!-- Open / Close Kitchen Accordion Divs with Real Food Photos -->
+          <div id="catVendorAccordions" class="cat-accordion-list"></div>
+
+          <!-- Live Visual Picked-Food Photo Tray -->
+          <div class="cat-tray-bar">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div>
+                <strong id="catTrayHeading" style="font-size:0.88rem;">🍽️ Your Selected Catering Dishes (0 picked)</strong>
+                <div id="catTraySub" class="muted-xs">Click any food photo above to pick dishes — no need to know vendor names!</div>
+              </div>
+              <button type="button" class="m-btn-teal-grad" id="btnCatToStep2" style="width:auto;padding:0 22px;" disabled>Next: Date, Guests &amp; Confirm →</button>
+            </div>
+            <div id="catMultiVendorNotice"></div>
+            <div id="catPickedChips" class="cat-picked-chips"></div>
+          </div>
+        </div>
+
+        <!-- STEP 2: VISUAL SUMMARY + SUPER-EASY EVENT DETAILS & LIVE QUOTE -->
+        <form id="cateringForm" class="step-panel" data-cpanel="2">
+          <div id="catStep2FoodSummary" class="m-form-section-card"></div>
+
+          <div class="m-form-section-card">
+            <div class="m-form-section-head">
+              <strong style="font-size:0.88rem;"><span class="m-step-num">1</span>Event Details &amp; Guest Count</strong>
+              <span id="catStyleBadgeStep2" class="badge badge-primary">Full Buffet Setup</span>
+            </div>
+            <div class="form-grid">
+              <div class="m-field-v7 full-span">
+                <label for="catEventType">Event Type</label>
+                <div class="m-input-box"><input type="text" id="catEventType" value="Home Family Party" required /></div>
+                <div class="m-chip-row">
+                  <button type="button" class="m-quick-chip" data-quick-event="Home Family Party">🏠 Home Family Party</button>
+                  <button type="button" class="m-quick-chip" data-quick-event="Eid / Holiday Dinner">🌙 Eid / Holiday Dinner</button>
+                  <button type="button" class="m-quick-chip" data-quick-event="Wedding / Nikah Banquet">💍 Wedding / Nikah</button>
+                  <button type="button" class="m-quick-chip" data-quick-event="Corporate Office Lunch">💼 Corporate Lunch</button>
+                  <button type="button" class="m-quick-chip" data-quick-event="Picnic &amp; Park Gathering">🧺 Park Picnic</button>
+                </div>
+              </div>
+              <div class="m-field-v7"><label for="catDate">Event Date <span class="m-req">*</span></label><div class="m-input-box"><input type="date" id="catDate" required /></div></div>
+              <div class="m-field-v7"><label for="catTime">Serving / Delivery Time <span class="m-req">*</span></label><div class="m-input-box"><input type="time" id="catTime" value="18:30" required /></div></div>
+              <div class="m-field-v7">
+                <label for="catGuests">Number of Guests (10–1000)</label>
+                <div class="m-input-box"><input type="number" id="catGuests" min="10" max="1000" value="35" required /></div>
+                <div class="m-chip-row">
+                  <button type="button" class="m-quick-chip" data-quick-guests="20">20</button>
+                  <button type="button" class="m-quick-chip active" data-quick-guests="35">35</button>
+                  <button type="button" class="m-quick-chip" data-quick-guests="50">50</button>
+                  <button type="button" class="m-quick-chip" data-quick-guests="75">75</button>
+                  <button type="button" class="m-quick-chip" data-quick-guests="100">100</button>
+                </div>
+              </div>
+              <div class="m-field-v7">
+                <label for="catPayMode">Payment Option</label>
+                <div class="m-input-box">
+                  <select id="catPayMode">
+                    <option value="DEPOSIT_30">30% Deposit Now (Pay rest on event day)</option>
+                    <option value="FULL">Pay 100% Full Now</option>
+                  </select>
+                </div>
+              </div>
+              <div class="m-field-v7 full-span"><label for="catVenue">Event / Party Venue Address <span class="m-req">*</span></label><div class="m-input-box"><input type="text" id="catVenue" value="120 Adelaide St W, Toronto, ON" required /></div></div>
+              <div class="m-field-v7 full-span"><label for="catNotes">Special Setup / Dietary Notes (Optional)</label><div class="m-input-box"><input type="text" id="catNotes" placeholder="Include chafing warmers, plates &amp; separate vegetarian tray" /></div></div>
+            </div>
+          </div>
+
+          <div id="catLiveQuoteBox" class="m-form-section-card" style="background:var(--surface);"></div>
+
+          <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline" id="btnCatBackTo1">← Change Picked Dishes</button>
+            <button type="submit" id="btnConfirmCatering" class="m-btn-teal-grad" style="width:auto;padding:0 24px;">🎉 Confirm Visual Catering Booking</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: MY ORDERS & INVOICES (LEFT MENU) ==================== -->
   <div id="ordersModal" class="modal-backdrop hidden">
     <div class="modal-card" style="max-width:920px;">
       <div class="modal-head">
         <div>
-          <h2>📦 My Orders &amp; Catering Bookings</h2>
-          <p class="muted">Track live orders, view payment receipts, or report an issue under our Service Guarantee.</p>
+          <h2>📦 My Orders, Invoices &amp; Catering Bookings</h2>
+          <p class="muted">Track live orders, view per-vendor invoices (delivery, GST/HST &amp; auto-split tip), or report an issue.</p>
         </div>
         <button type="button" class="btn btn-outline btn-sm" data-close="ordersModal">✕</button>
       </div>
@@ -504,7 +667,7 @@
         <button type="button" class="btn btn-outline btn-sm" data-close="feedbackCenterModal">✕</button>
       </div>
       <div class="modal-body">
-        <form id="standaloneFeedbackForm" class="m-inset-panel" style="margin-bottom:18px;display:flex;flex-direction:column;gap:10px;">
+        <form id="standaloneFeedbackForm" class="m-form-section-card" style="margin-bottom:18px;display:flex;flex-direction:column;gap:10px;">
           <strong style="font-size:0.92rem;">Share Feedback on Your Order or Kitchen</strong>
           <div class="form-grid">
             <div class="m-field-v7">

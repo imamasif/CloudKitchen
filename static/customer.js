@@ -1,8 +1,14 @@
-/* CloudKitchen — Clean Mantine AppShell Storefront Controller (/) */
+/* CloudKitchen — Clean Mantine AppShell Storefront Controller (/)
+ * Includes:
+ *  - Per-vendor separate delivery cost notice when ordering from 2+ kitchens
+ *  - Highlighted per-vendor sections + course-by-course item grouping
+ *  - Automatic penny-exact GST/HST & single-tip split per vendor in live & final invoices
+ *  - Easy-fill Mantine v7 forms & printable customer invoice modal
+ */
 
 const FALLBACK_IMG = "https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&q=85";
 
-/* Course-by-Course Ordering Sections for Review & Order Card */
+/* Course-by-Course Ordering Sections */
 const COURSE_SECTIONS = [
   { key: "starters", label: "🥗 Starters & Appetizers", cats: ["Starters & Appetizers"] },
   { key: "mains", label: "🔥 Main Food (BBQ, Curry & Biryani)", cats: ["BBQ & Charcoal Grill", "Curry & Traditional", "Biryani & Rice", "24/7 Late Night Kitchen"] },
@@ -25,6 +31,8 @@ function groupItemsByCourse(items) {
   return Array.from(buckets.values()).filter((g) => g.items.length > 0);
 }
 
+const r2 = (n) => Math.round((Number(n || 0) + 1e-12) * 100) / 100;
+
 const ck = {
   meta: null,
   activeUserId: "USR-1001",
@@ -33,7 +41,12 @@ const ck = {
   customerAddress: "120 Adelaide St W, Toronto, ON",
   vendors: [],
   menu: [],
+  allDishesCatalog: [],
   cart: null,
+  catSelectedItems: new Map(),
+  catOpenVendors: new Set(),
+  catStyle: "Full Buffet Setup",
+  catRate: 24.5,
   lat: 43.6532,
   lng: -79.3832,
   region: "ON",
@@ -46,6 +59,7 @@ const ck = {
   tipPct: 15,
   promoCode: "",
   activeTrackedOrder: null,
+  ordersCache: [],
   feedbackRatings: { overall: 5, food: 5, timeliness: 5, packaging: 5 },
 };
 
@@ -60,7 +74,7 @@ function toast(msg, isError = false) {
   el.style.borderColor = isError ? "var(--rose)" : "var(--emerald)";
   el.classList.remove("hidden");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.add("hidden"), 4000);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), 4800);
 }
 
 async function api(url, opts = {}) {
@@ -88,7 +102,7 @@ window.handleLeftNav = async (navKey) => {
   document.querySelectorAll(".ck-nav-item").forEach((b) => b.classList.toggle("active", b.dataset.nav === navKey));
 
   if (navKey === "booking_menu") {
-    $("cateringModal").classList.remove("hidden");
+    openVisualCateringStudio();
     return;
   }
   if (navKey === "my_orders") {
@@ -130,7 +144,7 @@ window.handleLeftNav = async (navKey) => {
 };
 
 /* ==================== FULFILLMENT MODE SYNC ==================== */
-function setFulfillmentMode(mode) {
+window.setFulfillmentMode = (mode) => {
   ck.fulfillmentMode = mode;
   if (mode === "SELF_PICKUP") {
     ck.selectedPartnerId = "self_pickup";
@@ -143,7 +157,7 @@ function setFulfillmentMode(mode) {
     renderStep1Review();
     updateCheckoutBreakdown();
   }
-}
+};
 
 /* ==================== BOOT ==================== */
 async function boot() {
@@ -191,23 +205,20 @@ function renderCategories() {
 
 async function refreshAll() {
   const qsLoc = `lat=${ck.lat}&lng=${ck.lng}`;
-  const [vendors, cart] = await Promise.all([
+  const [vendors, cart, allDishes] = await Promise.all([
     api(`/api/vendors?${qsLoc}`),
     api(`/api/cart?user_id=${encodeURIComponent(ck.activeUserId)}&${qsLoc}&region=${encodeURIComponent(ck.region)}`),
+    api(`/api/menu?${qsLoc}`),
   ]);
   ck.vendors = vendors;
   ck.cart = cart;
+  ck.allDishesCatalog = allDishes;
   $("navKitchenCount").textContent = String(vendors.length);
   $("headerLocationLabel").textContent = `${ck.city}, ${ck.region}`;
 
   renderVendors();
   renderCart();
   await refreshMenuOnly();
-
-  const catVendors = vendors.filter((v) => v.supports_catering);
-  $("catVendor").innerHTML = catVendors
-    .map((v) => `<option value="${esc(v.vendor_id)}">${esc(v.name)} (${v.distance_km ?? "?"} km · ★ ${v.rating})</option>`)
-    .join("");
 }
 
 async function refreshMenuOnly() {
@@ -442,13 +453,14 @@ window.openDishPreview = (itemId, startWithVideo = false) => {
   $("dishDetailModal").classList.remove("hidden");
 };
 
-/* ==================== CART & CATEGORY-BY-CATEGORY QSR ORDER CARD ==================== */
+/* ==================== CART, MULTI-VENDOR SEPARATE DELIVERY & AUTO-SPLIT PER-VENDOR INVOICE ==================== */
 window.addDishToCart = async (itemId, delta = 1) => {
   const existing = (ck.cart?.items || []).find((i) => i.item_id === itemId);
   await setCartQty(itemId, (existing ? existing.quantity : 0) + delta, false);
 };
 
 window.setCartQty = async (itemId, qty, openDrawer = false) => {
+  const prevVendorIds = new Set((ck.cart?.items || []).map((i) => i.vendor_id));
   try {
     ck.cart = await api(`/api/cart?lat=${ck.lat}&lng=${ck.lng}&region=${encodeURIComponent(ck.region)}`, {
       method: "PUT",
@@ -457,26 +469,140 @@ window.setCartQty = async (itemId, qty, openDrawer = false) => {
     renderCart();
     renderDishes();
     if (openDrawer) $("cartDrawer").classList.remove("hidden");
-    toast(qty > 0 ? "Added to your order!" : "Removed from cart.");
+
+    const newVendorIds = new Set((ck.cart?.items || []).map((i) => i.vendor_id));
+    if (qty > 0 && newVendorIds.size > 1 && newVendorIds.size > prevVendorIds.size) {
+      toast(`⚠️ Note: You now have ${newVendorIds.size} different kitchens — separate delivery fees apply per location. Your single tip & tax auto-split in the invoice!`);
+    } else {
+      toast(qty > 0 ? "Added to your order!" : "Removed from cart.");
+    }
   } catch (err) {
     toast(err.message, true);
   }
 };
 
-function computeLivePricing() {
+/* Penny-exact calculation matching backend checkout_order() so live invoice === final receipt! */
+function computePerVendorPricing(opts = {}) {
   const c = ck.cart;
   if (!c || !c.items.length) return null;
+
   const pid = ck.fulfillmentMode === "SELF_PICKUP" ? "self_pickup" : ck.selectedPartnerId;
   const quote = c.routing.partner_quotes.find((q) => q.partner_id === pid) || c.routing.partner_quotes[0];
-  const taxInfo = ck.meta?.regions?.[ck.region] || { rate: 0.13, label: "Ontario (13% HST)" };
-  const promoRule = ck.meta?.promo_codes?.[ck.promoCode];
-  const promoDisc = promoRule && c.subtotal >= promoRule.min_subtotal ? Number((c.subtotal * promoRule.pct / 100).toFixed(2)) : 0;
-  const totalDisc = Math.min(c.subtotal * 0.35, c.loyalty_discount_est + promoDisc);
-  const tipAmount = Number((c.subtotal * (ck.tipPct / 100)).toFixed(2));
-  const taxable = Math.max(0, c.subtotal - totalDisc + quote.delivery_fee);
-  const tax = Number((taxable * taxInfo.rate).toFixed(2));
-  const grand = Number((taxable + tax + tipAmount).toFixed(2));
-  return { quote, taxInfo, promoDisc, totalDisc, tipAmount, tax, grand };
+  const regionCode = opts.region || ck.region;
+  const taxInfo = ck.meta?.regions?.[regionCode] || { rate: 0.13, label: "Ontario (13% HST)" };
+  const promoCode = (opts.promo !== undefined ? opts.promo : ck.promoCode).trim().toUpperCase();
+  const promoRule = ck.meta?.promo_codes?.[promoCode];
+  const promoDisc = promoRule && c.subtotal >= promoRule.min_subtotal ? r2((c.subtotal * promoRule.pct) / 100) : 0;
+  const totalDisc = r2(Math.min(c.subtotal * 0.35, Number(c.loyalty_discount_est || 0) + promoDisc));
+  const deliveryFee = ck.fulfillmentMode === "SELF_PICKUP" ? 0 : r2(quote.delivery_fee);
+  const tipAmount = opts.tipAmount !== undefined ? r2(Math.max(0, Number(opts.tipAmount || 0))) : r2(c.subtotal * (ck.tipPct / 100));
+  const taxable = Math.max(0, r2(c.subtotal - totalDisc + deliveryFee));
+  const tax = r2(taxable * Number(taxInfo.rate));
+  const grand = r2(taxable + tax + tipAmount);
+
+  // Group cart items by vendor (preserving routing order)
+  const vFeeMap = {};
+  (quote.vendor_delivery_fees || []).forEach((vf) => { vFeeMap[vf.vendor_id] = vf; });
+  const stopMap = {};
+  (c.routing.stop_breakdown || []).forEach((st) => { stopMap[st.vendor_id] = st; });
+
+  const vendorBuckets = new Map();
+  c.items.forEach((it) => {
+    if (!vendorBuckets.has(it.vendor_id)) {
+      const stop = stopMap[it.vendor_id] || {};
+      const vFull = ck.vendors.find((x) => x.vendor_id === it.vendor_id) || {};
+      vendorBuckets.set(it.vendor_id, {
+        vendor_id: it.vendor_id,
+        vendor_name: it.vendor_name,
+        vendor_city: stop.city || vFull.city || "",
+        vendor_address: stop.address || vFull.address || "",
+        distance_km: vFeeMap[it.vendor_id]?.distance_km ?? stop.distance_km ?? null,
+        ready_at_time: vFeeMap[it.vendor_id]?.ready_at_time || quote.ready_at_time,
+        arrival_window: vFeeMap[it.vendor_id]?.arrival_window || quote.arrival_window,
+        eta_label: vFeeMap[it.vendor_id]?.eta_label || quote.eta_label,
+        items: [],
+        food_subtotal: 0,
+      });
+    }
+    const b = vendorBuckets.get(it.vendor_id);
+    b.items.push(it);
+    b.food_subtotal = r2(b.food_subtotal + Number(it.line_total || 0));
+  });
+
+  const sectionsRaw = Array.from(vendorBuckets.values());
+  let remDisc = totalDisc;
+  let remTax = tax;
+  let remTip = tipAmount;
+
+  const vendorSections = sectionsRaw.map((sec, idx) => {
+    const isLast = idx === sectionsRaw.length - 1;
+    const weight = c.subtotal > 0 ? sec.food_subtotal / c.subtotal : 1 / Math.max(1, sectionsRaw.length);
+
+    const discount_share = isLast ? r2(remDisc) : r2(totalDisc * weight);
+    remDisc = r2(remDisc - discount_share);
+
+    const vendor_del = ck.fulfillmentMode === "SELF_PICKUP" ? 0 : r2(vFeeMap[sec.vendor_id]?.delivery_fee ?? 0);
+    const v_taxable = Math.max(0, r2(sec.food_subtotal - discount_share + vendor_del));
+    const tax_amount = isLast ? r2(remTax) : r2(v_taxable * Number(taxInfo.rate));
+    remTax = r2(remTax - tax_amount);
+
+    const tip_share = isLast ? r2(remTip) : r2(tipAmount * weight);
+    remTip = r2(remTip - tip_share);
+
+    const vendor_invoice_total = r2(v_taxable + tax_amount + tip_share);
+    return {
+      ...sec,
+      item_count: sec.items.reduce((a, b) => a + Number(b.quantity || 0), 0),
+      discount_share,
+      delivery_fee: vendor_del,
+      tax_label: taxInfo.label,
+      tax_rate_pct: r2(Number(taxInfo.rate) * 100),
+      tax_amount,
+      tip_share,
+      vendor_invoice_total,
+    };
+  });
+
+  return {
+    quote,
+    taxInfo,
+    promoDisc,
+    totalDisc,
+    deliveryFee,
+    extraMultiVendorFee: r2(quote.extra_multi_vendor_fee || 0),
+    tipAmount,
+    tax,
+    grand,
+    vendorCount: vendorSections.length,
+    isMultiVendor: vendorSections.length > 1,
+    vendorSections,
+  };
+}
+
+function renderMultiVendorDeliveryNotice(p) {
+  if (!p || !p.isMultiVendor) return "";
+  const isPickup = ck.fulfillmentMode === "SELF_PICKUP";
+  if (isPickup) {
+    return `
+      <div class="m-multi-vendor-alert" style="border-color:rgba(16,185,129,0.5);background:var(--emerald-bg);">
+        <span style="font-size:1.15rem;">🏃</span>
+        <div style="flex:1;">
+          <strong>Self-Pickup Across ${p.vendorCount} Kitchens ($0.00 Delivery)</strong>
+          <p>You saved <strong>${fmt(p.quote.extra_multi_vendor_fee || 0)}</strong> in extra delivery fees! Your single tip &amp; GST/HST are automatically split per kitchen below.</p>
+        </div>
+      </div>`;
+  }
+  return `
+    <div class="m-multi-vendor-alert">
+      <span style="font-size:1.15rem;">⚠️</span>
+      <div style="flex:1;">
+        <strong>Multiple Vendors Selected (${p.vendorCount} Locations) — Higher Delivery Applies</strong>
+        <p>Each kitchen is at a different address and requires its own delivery leg (<strong>+${fmt(p.extraMultiVendorFee)} extra delivery</strong>). Your single tip &amp; GST/HST are auto-split per kitchen on your invoice.</p>
+        <div style="margin-top:6px;">
+          <button type="button" class="m-quick-chip" onclick="setFulfillmentMode('SELF_PICKUP')">🏃 Switch to Free Self-Pickup ($0)</button>
+        </div>
+      </div>
+    </div>`;
 }
 
 function renderCourseGroupedHtml(items, compact = false) {
@@ -494,7 +620,7 @@ function renderCourseGroupedHtml(items, compact = false) {
             <div class="builder-line-item">
               <div style="min-width:0;flex:1;">
                 <div style="font-weight:600;line-height:1.25;">${esc(i.name)}</div>
-                <div class="muted-xs">${esc(i.vendor_name)} · ⏱ ${i.prep_mins}m · ${fmt(i.unit_price)} ea</div>
+                <div class="muted-xs">⏱ ${i.prep_mins}m · ${fmt(i.unit_price)} ea</div>
               </div>
               ${compact
                 ? `<div class="qty-stepper"><button type="button" onclick="setCartQty('${esc(i.item_id)}', ${i.quantity - 1})">−</button><span>${i.quantity}</span><button type="button" onclick="setCartQty('${esc(i.item_id)}', ${i.quantity + 1})">+</button></div>`
@@ -506,17 +632,63 @@ function renderCourseGroupedHtml(items, compact = false) {
     .join("");
 }
 
+/* Highlighted Per-Vendor Sections (with Course Sections + Separate Delivery, GST/HST & Auto-Split Tip!) */
+function renderVendorInvoiceSectionsHtml(vendorSections, { interactiveQty = false, showInvoiceLines = true, isMultiVendor = false } = {}) {
+  const isPickup = ck.fulfillmentMode === "SELF_PICKUP";
+  return vendorSections
+    .map((v, idx) => `
+      <div class="m-vendor-invoice-card accent-${idx % 4}">
+        <div class="m-vendor-invoice-head">
+          <div style="min-width:0;">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="m-vendor-pill">🏪 ${isMultiVendor ? `Vendor ${idx + 1} of ${vendorSections.length}` : "Selected Kitchen"}</span>
+              <strong style="font-size:0.89rem;">${esc(v.vendor_name)}</strong>
+            </div>
+            <div class="muted-xs" style="margin-top:3px;">
+              📍 ${esc(v.vendor_city || "Local")}${v.distance_km != null ? ` (${v.distance_km} km)` : ""} · Ready ~<strong>${esc(v.ready_at_time || "Soon")}</strong>
+            </div>
+          </div>
+          <span class="badge badge-subtle mono">${v.item_count} item(s)</span>
+        </div>
+
+        ${renderCourseGroupedHtml(v.items, interactiveQty)}
+
+        ${showInvoiceLines ? `
+          <div class="m-vendor-invoice-totals">
+            <div class="m-vendor-invoice-row"><span class="muted">Food Subtotal</span><span class="mono">${fmt(v.food_subtotal)}</span></div>
+            ${v.discount_share > 0 ? `<div class="m-vendor-invoice-row text-emerald"><span>Savings / Promo Share</span><span class="mono">-${fmt(v.discount_share)}</span></div>` : ""}
+            <div class="m-vendor-invoice-row">
+              <span class="muted">${isPickup ? "Self-Pickup Fee" : (isMultiVendor ? "Separate Delivery (This Location)" : "Delivery Fee")}</span>
+              <span class="mono">${v.delivery_fee === 0 ? "FREE" : fmt(v.delivery_fee)}</span>
+            </div>
+            <div class="m-vendor-invoice-row">
+              <span class="muted">GST / HST (${v.tax_rate_pct}%)</span>
+              <span class="mono">${fmt(v.tax_amount)}</span>
+            </div>
+            <div class="m-vendor-invoice-row">
+              <span class="muted">${isMultiVendor ? "Auto-Split Tip Share" : "Tip"}</span>
+              <span class="mono">${fmt(v.tip_share)}</span>
+            </div>
+            <div class="m-vendor-invoice-row total-row">
+              <span>${isMultiVendor ? `Vendor ${idx + 1} Invoice Total` : "Kitchen Invoice Total"}</span>
+              <span class="mono text-emerald">${fmt(v.vendor_invoice_total)}</span>
+            </div>
+          </div>` : ""}
+      </div>`)
+    .join("");
+}
+
 function renderLiveMenuBuilder() {
   const c = ck.cart;
   if (!c) return;
-  const p = computeLivePricing();
+  const p = computePerVendorPricing();
 
   if (!c.items.length || !p) {
     $("headerCartTotal").textContent = "$0.00";
     $("builderSubMeta").textContent = "0 item(s) · Tap + Add on any dish";
     $("builderTotalBadge").textContent = "$0.00";
     $("builderDeliveryPlan").innerHTML = "";
-    $("builderGroupedItems").innerHTML = `<div class="empty-box" style="padding:20px 12px;">Tap <strong>+ Add</strong> on starters, mains, sweets, or beverages to see your order organized by course with exact ready time!</div>`;
+    $("builderGroupedItems").innerHTML = `<div class="empty-box" style="padding:20px 12px;">Tap <strong>+ Add</strong> on dishes to see your order highlighted by vendor &amp; food course with exact delivery, GST/HST &amp; auto-split tip!</div>`;
     $("builderPartnerPicker").innerHTML = "";
     $("builderTipSection").classList.add("hidden");
     $("builderTotalsBox").innerHTML = "";
@@ -528,27 +700,26 @@ function renderLiveMenuBuilder() {
   const r = c.routing;
   const isPickup = ck.fulfillmentMode === "SELF_PICKUP";
   $("headerCartTotal").textContent = fmt(p.grand);
-  $("builderSubMeta").textContent = isPickup
-    ? `${c.total_quantity} item(s) • Ready by ${p.quote.ready_at_time}`
-    : `${c.total_quantity} item(s) • Est. ${p.quote.arrival_window}`;
+  $("builderSubMeta").textContent = `${c.total_quantity} item(s) · ${p.vendorCount} kitchen${p.vendorCount > 1 ? "s" : ""} · ${isPickup ? `Ready ${p.quote.ready_at_time}` : p.quote.eta_label}`;
   $("builderTotalBadge").textContent = fmt(p.grand);
 
   $("mobileMenuBar").classList.add("has-items");
-  $("mobileMenuLeft").textContent = isPickup ? `🏃 Pickup · ${c.total_quantity} item(s) · Ready ${p.quote.ready_at_time}` : `🛒 ${c.total_quantity} item(s) · ${p.quote.eta_label}`;
+  $("mobileMenuLeft").textContent = isPickup ? `🏃 Pickup · ${c.total_quantity} item(s)` : `🛒 ${c.total_quantity} item(s) · ${p.vendorCount} kitchen${p.vendorCount > 1 ? "s" : ""}`;
   $("mobileMenuRight").textContent = `${fmt(p.grand)} · Review →`;
 
-  $("builderDeliveryPlan").innerHTML = isPickup
-    ? `<div class="kitchen-group-box" style="background:var(--emerald-bg);border-color:var(--emerald);">
-        <strong style="font-size:0.82rem;">🏃 Free Self-Pickup ($0.00)</strong>
-        <div class="muted-xs" style="margin-top:3px;color:var(--text-secondary);">Ready by <strong>${esc(p.quote.ready_at_time)}</strong> (~${r.parallel_prep_mins}m prep across ${r.vendor_count} kitchen).</div>
-      </div>`
-    : `<div class="kitchen-group-box" style="background:${r.is_mix_and_match ? "var(--amber-bg)" : "var(--emerald-bg)"};border-color:${r.is_mix_and_match ? "var(--amber)" : "var(--emerald)"};">
-        <strong style="font-size:0.82rem;">${r.is_mix_and_match ? `🔀 Mix & Match (${r.vendor_count} Kitchens)` : `⚡ Express Delivery (${r.stop_breakdown[0]?.vendor_name})`}</strong>
-        <div class="muted-xs" style="margin-top:3px;color:var(--text-secondary);">Ready <strong>${esc(p.quote.ready_at_time)}</strong> · Arrival <strong>${esc(p.quote.arrival_window)}</strong> (${r.total_route_km} km)</div>
-      </div>`;
+  $("builderDeliveryPlan").innerHTML = p.isMultiVendor
+    ? renderMultiVendorDeliveryNotice(p)
+    : `<div class="kitchen-group-box" style="background:var(--emerald-bg);border-color:var(--emerald);">
+         <strong style="font-size:0.82rem;">${isPickup ? "🏃 Free Self-Pickup ($0.00)" : `✓ Single Kitchen — Standard Delivery`}</strong>
+         <div class="muted-xs" style="margin-top:3px;color:var(--text-secondary);">Ready <strong>${esc(p.quote.ready_at_time)}</strong>${!isPickup ? ` · Arrival <strong>${esc(p.quote.arrival_window)}</strong> (${r.total_route_km} km)` : ""}</div>
+       </div>`;
 
-  // Category-by-Category Course Sections!
-  $("builderGroupedItems").innerHTML = renderCourseGroupedHtml(c.items, true);
+  // Highlighted Per-Vendor Sections (with course-by-course dishes & per-vendor invoice lines!)
+  $("builderGroupedItems").innerHTML = renderVendorInvoiceSectionsHtml(p.vendorSections, {
+    interactiveQty: true,
+    showInvoiceLines: p.isMultiVendor,
+    isMultiVendor: p.isMultiVendor,
+  });
 
   if (isPickup) {
     $("builderPartnerPicker").innerHTML = "";
@@ -556,9 +727,9 @@ function renderLiveMenuBuilder() {
     const delQuotes = r.partner_quotes.filter((q) => q.partner_id !== "self_pickup");
     $("builderPartnerPicker").innerHTML = `
       <div class="qsr-section-box">
-        <div style="display:flex;align-items:center;gap:7px;margin-bottom:9px;">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2.2"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>
-          <strong style="font-size:0.82rem;">Choose Delivery Partner</strong>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:7px;margin-bottom:9px;">
+          <strong style="font-size:0.82rem;">🚚 Delivery Service${p.isMultiVendor ? ` (${p.vendorCount} Legs)` : ""}</strong>
+          ${p.isMultiVendor ? `<span class="badge badge-amber">Per-Vendor Fee</span>` : ""}
         </div>
         <div style="display:flex;flex-direction:column;gap:7px;">
           ${delQuotes.map((q, idx) => `
@@ -570,7 +741,7 @@ function renderLiveMenuBuilder() {
                     <strong style="font-size:0.84rem;line-height:1.2;">${esc(q.short)}</strong>
                     ${idx === 0 ? `<span class="qsr-best-badge">⚡ Best</span>` : ""}
                   </div>
-                  <div class="muted-xs" style="margin-top:2px;">${esc(q.eta_label)}</div>
+                  <div class="muted-xs" style="margin-top:2px;">${esc(q.eta_label)}${p.isMultiVendor ? ` · ${q.vendor_delivery_fees.map((vf) => fmt(vf.delivery_fee)).join(" + ")}` : ""}</div>
                 </div>
               </div>
               <strong class="mono" style="font-size:0.85rem;flex-shrink:0;">${fmt(q.delivery_fee)}</strong>
@@ -580,25 +751,29 @@ function renderLiveMenuBuilder() {
   }
 
   $("builderTipSection").classList.remove("hidden");
-  $("builderTipHeading").textContent = isPickup ? "Kitchen Staff Tip" : "Easy Driver Tip";
+  $("builderTipHeading").textContent = p.isMultiVendor ? "Single Tip (Auto-Split Across Kitchens)" : (isPickup ? "Kitchen Staff Tip" : "Easy Driver Tip");
+  $("builderTipAutoSplitHint").textContent = p.isMultiVendor
+    ? `Enter tip once — we automatically split ${fmt(p.tipAmount)} proportionally across your ${p.vendorCount} kitchens.`
+    : "Choose a quick tip percentage — 100% goes to your driver / kitchen staff.";
   $("builderTipAmtLabel").textContent = fmt(p.tipAmount);
   document.querySelectorAll("#builderTipPills .qsr-tip-seg").forEach((b) => b.classList.toggle("active", Number(b.dataset.tipPct) === ck.tipPct));
 
   $("builderTotalsBox").innerHTML = `
     <div style="display:flex;flex-direction:column;gap:5px;font-size:0.83rem;">
-      <div style="display:flex;justify-content:space-between;"><span class="muted">Food Subtotal</span><strong class="mono">${fmt(c.subtotal)}</strong></div>
+      <div style="display:flex;justify-content:space-between;"><span class="muted">Combined Food Subtotal</span><strong class="mono">${fmt(c.subtotal)}</strong></div>
       ${p.totalDisc > 0 ? `<div style="display:flex;justify-content:space-between;" class="text-emerald"><span>Savings / Promo</span><strong class="mono">-${fmt(p.totalDisc)}</strong></div>` : ""}
-      <div style="display:flex;justify-content:space-between;"><span class="muted">${isPickup ? "Self-Pickup" : `Delivery (${esc(p.quote.short)})`}</span><strong class="mono">${p.quote.delivery_fee === 0 ? "FREE" : fmt(p.quote.delivery_fee)}</strong></div>
-      <div style="display:flex;justify-content:space-between;"><span class="muted">Tax + Tip (${ck.tipPct}%)</span><strong class="mono">${fmt(p.tax + p.tipAmount)}</strong></div>
+      <div style="display:flex;justify-content:space-between;"><span class="muted">${isPickup ? "Self-Pickup" : (p.isMultiVendor ? `Total Delivery (${p.vendorCount} Kitchens)` : `Delivery (${esc(p.quote.short)})`)}</span><strong class="mono">${p.deliveryFee === 0 ? "FREE" : fmt(p.deliveryFee)}</strong></div>
+      <div style="display:flex;justify-content:space-between;"><span class="muted">${esc(p.taxInfo.label)}</span><strong class="mono">${fmt(p.tax)}</strong></div>
+      <div style="display:flex;justify-content:space-between;"><span class="muted">Single Tip (${ck.tipPct}%${p.isMultiVendor ? " · auto-split" : ""})</span><strong class="mono">${fmt(p.tipAmount)}</strong></div>
     </div>
     <div class="qsr-receipt-dashed"></div>
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-      <strong style="font-size:0.96rem;">Grand Total</strong>
+      <strong style="font-size:0.96rem;">Combined Grand Total</strong>
       <span class="qsr-grand-total">${fmt(p.grand)}</span>
     </div>`;
 
   $("btnBuilderCheckout").disabled = false;
-  $("btnBuilderCheckoutText").textContent = `Review Order & Pay ${fmt(p.grand)}`;
+  $("btnBuilderCheckoutText").textContent = `Review Invoice & Pay ${fmt(p.grand)}`;
 }
 
 function renderCart() {
@@ -618,8 +793,9 @@ function renderCart() {
     return;
   }
 
-  const p = computeLivePricing();
+  const p = computePerVendorPricing();
   $("mixMatchEtaBanner").innerHTML = `
+    ${renderMultiVendorDeliveryNotice(p)}
     <div class="ready-banner" style="margin-bottom:0;">
       <div>
         <strong>${ck.fulfillmentMode === "SELF_PICKUP" ? "🏃 Free Self-Pickup" : `🚚 ${esc(p.quote.short)}`}</strong>
@@ -628,19 +804,23 @@ function renderCart() {
       <strong class="mono text-emerald">${fmt(p.grand)}</strong>
     </div>`;
 
-  $("cartItemsList").innerHTML = renderCourseGroupedHtml(c.items, true);
+  $("cartItemsList").innerHTML = renderVendorInvoiceSectionsHtml(p.vendorSections, {
+    interactiveQty: true,
+    showInvoiceLines: true,
+    isMultiVendor: p.isMultiVendor,
+  });
 
   const delQuotes = c.routing.partner_quotes.filter((q) => q.partner_id !== "self_pickup");
   $("deliveryPartnerPicker").innerHTML = ck.fulfillmentMode === "SELF_PICKUP"
     ? ""
     : `<div class="qsr-section-box">
-         <strong style="font-size:0.82rem;display:block;margin-bottom:8px;">🚚 Delivery Service Options</strong>
+         <strong style="font-size:0.82rem;display:block;margin-bottom:8px;">🚚 Delivery Service Options${p.isMultiVendor ? ` (${p.vendorCount} Separate Locations)` : ""}</strong>
          <div style="display:flex;flex-direction:column;gap:6px;">
            ${delQuotes.map((q, idx) => `
              <div class="qsr-partner-card ${ck.selectedPartnerId === q.partner_id ? "selected" : ""}" onclick="pickDeliveryPartner('${esc(q.partner_id)}')">
                <div style="display:flex;align-items:center;gap:8px;">
                  <div class="qsr-radio"><span class="qsr-radio-dot"></span></div>
-                 <div><strong style="font-size:0.83rem;">${esc(q.name)}</strong> ${idx === 0 ? `<span class="qsr-best-badge">⚡ Best</span>` : ""}<div class="muted-xs">${esc(q.arrival_window)} (${esc(q.eta_label)})</div></div>
+                 <div><strong style="font-size:0.83rem;">${esc(q.name)}</strong> ${idx === 0 ? `<span class="qsr-best-badge">⚡ Best</span>` : ""}<div class="muted-xs">${esc(q.arrival_window)}${p.isMultiVendor ? ` · ${q.vendor_delivery_fees.map((vf) => `${vf.vendor_name.split(" ")[0]}: ${fmt(vf.delivery_fee)}`).join(" + ")}` : ""}</div></div>
                </div>
                <strong class="mono">${fmt(q.delivery_fee)}</strong>
              </div>`).join("")}
@@ -656,7 +836,7 @@ window.pickDeliveryPartner = (pid) => {
   if (!$("checkoutModal").classList.contains("hidden")) { renderStep1Review(); updateCheckoutBreakdown(); }
 };
 
-/* ==================== 4-STEP ORDER REVIEW (CATEGORY-BY-CATEGORY) -> PAY -> TRACK -> FEEDBACK ==================== */
+/* ==================== 4-STEP ORDER REVIEW, EASY MANTINE PAYMENT & PER-VENDOR INVOICE ==================== */
 function setWizardStep(stepNum) {
   document.querySelectorAll("#orderWizardStepper .m-step").forEach((el) => {
     const n = Number(el.dataset.wstep);
@@ -668,7 +848,7 @@ function setWizardStep(stepNum) {
 
 function renderStep1Review() {
   const c = ck.cart;
-  const p = computeLivePricing();
+  const p = computePerVendorPricing();
   if (!c || !p) return;
   const r = c.routing;
   const isPickup = ck.fulfillmentMode === "SELF_PICKUP";
@@ -678,11 +858,11 @@ function renderStep1Review() {
         <strong style="font-size:0.84rem;">🏃 Self-Pickup Kitchen Location(s)</strong>
         ${r.stop_breakdown.map((s) => {
           const v = ck.vendors.find((x) => x.vendor_id === s.vendor_id);
-          return `<div class="muted-xs" style="margin-top:6px;">📍 <strong>${esc(s.vendor_name)}</strong> (${s.distance_km} km) — ${v ? esc(v.address) : ""} · <em>${v ? esc(v.pickup_instructions) : ""}</em> ${v ? `<a href="${esc(v.maps_url)}" target="_blank" rel="noopener" class="text-primary">Directions ↗</a>` : ""}</div>`;
+          return `<div class="muted-xs" style="margin-top:6px;">📍 <strong>${esc(s.vendor_name)}</strong> (${s.distance_km} km · Ready ${esc(s.ready_at_time)}) — ${v ? esc(v.address) : ""} · <em>${v ? esc(v.pickup_instructions) : ""}</em> ${v ? `<a href="${esc(v.maps_url)}" target="_blank" rel="noopener" class="text-primary">Directions ↗</a>` : ""}</div>`;
         }).join("")}
       </div>`
     : `<div style="margin-top:12px;">
-        <strong style="font-size:0.84rem;display:block;margin-bottom:7px;">🚚 Choose Delivery Partner:</strong>
+        <strong style="font-size:0.84rem;display:block;margin-bottom:7px;">🚚 Choose Delivery Partner${p.isMultiVendor ? ` (Separate Delivery per Kitchen)` : ""}:</strong>
         <div class="grid-2" style="gap:8px;">
           ${r.partner_quotes.filter((q) => q.partner_id !== "self_pickup").map((q, idx) => `
             <div class="qsr-partner-card ${ck.selectedPartnerId === q.partner_id ? "selected" : ""}" onclick="pickDeliveryPartner('${esc(q.partner_id)}')">
@@ -690,7 +870,7 @@ function renderStep1Review() {
                 <div class="qsr-radio"><span class="qsr-radio-dot"></span></div>
                 <div style="min-width:0;">
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><strong style="font-size:0.84rem;">${esc(q.name)}</strong>${idx === 0 ? `<span class="qsr-best-badge">⚡ Best</span>` : ""}</div>
-                  <div class="muted-xs">Arrival: <strong>${esc(q.arrival_window)}</strong> (${esc(q.eta_label)})</div>
+                  <div class="muted-xs">Arrival: <strong>${esc(q.arrival_window)}</strong>${p.isMultiVendor ? ` · ${q.vendor_delivery_fees.map((vf) => fmt(vf.delivery_fee)).join(" + ")}` : ""}</div>
                 </div>
               </div>
               <strong class="mono">${fmt(q.delivery_fee)}</strong>
@@ -699,22 +879,25 @@ function renderStep1Review() {
       </div>`;
 
   $("step1ReviewContent").innerHTML = `
+    ${renderMultiVendorDeliveryNotice(p)}
     <div class="ready-banner">
       <div>
         <strong style="font-size:1rem;">${isPickup ? `🏃 Self-Pickup — Ready by ${esc(p.quote.ready_at_time)}` : `🚚 Delivery via ${esc(p.quote.name)}`}</strong>
         <div class="muted-xs" style="margin-top:2px;">
-          Food Ready at Kitchen: <strong>${esc(p.quote.ready_at_time)}</strong> (~${r.parallel_prep_mins}m)
-          ${!isPickup ? ` · Doorstep Arrival: <strong>${esc(p.quote.arrival_window)}</strong> (${esc(p.quote.eta_label)})` : " · $0.00 Delivery Fee"}
+          ${p.isMultiVendor ? `${p.vendorCount} Separate Kitchen Sections` : `Single Kitchen Order`} · Ready by <strong>${esc(p.quote.ready_at_time)}</strong>
+          ${!isPickup ? ` · Arrival <strong>${esc(p.quote.arrival_window)}</strong>` : " · $0.00 Delivery Fee"}
         </div>
       </div>
       <div style="text-align:right;">
-        <div class="muted-xs">Estimated Total</div>
+        <div class="muted-xs">Estimated Combined Total</div>
         <span class="qsr-grand-total" style="font-size:1.3rem;">${fmt(p.grand)}</span>
       </div>
     </div>
 
-    <div style="margin-bottom:6px;font-size:0.84rem;font-weight:700;">📋 Your Order — Organized by Food Category</div>
-    ${renderCourseGroupedHtml(c.items, false)}
+    <div style="margin-bottom:8px;font-size:0.85rem;font-weight:700;">
+      🧾 ${p.isMultiVendor ? `Your Order — Separate Section Per Vendor (Auto-Split GST/HST &amp; Single Tip)` : `Your Selected Kitchen &amp; Course Breakdown`}
+    </div>
+    ${renderVendorInvoiceSectionsHtml(p.vendorSections, { interactiveQty: false, showInvoiceLines: true, isMultiVendor: p.isMultiVendor })}
     ${pickupLocationsHtml}
   `;
 }
@@ -722,35 +905,125 @@ function renderStep1Review() {
 function updateCheckoutBreakdown() {
   const c = ck.cart;
   if (!c || !c.items.length) return;
-  const pid = ck.fulfillmentMode === "SELF_PICKUP" ? "self_pickup" : ck.selectedPartnerId;
-  const quote = c.routing.partner_quotes.find((q) => q.partner_id === pid) || c.routing.partner_quotes[0];
-  const region = $("chkRegion").value;
-  const taxInfo = ck.meta.regions[region] || { rate: 0.13, label: "Ontario (13% HST)" };
-  const promo = $("chkPromo").value.trim().toUpperCase();
-  const promoRule = ck.meta.promo_codes[promo];
-  const promoDisc = promoRule && c.subtotal >= promoRule.min_subtotal ? Number((c.subtotal * promoRule.pct / 100).toFixed(2)) : 0;
-  const totalDisc = Math.min(c.subtotal * 0.35, c.loyalty_discount_est + promoDisc);
-  const tip = Number($("chkTip").value || 0);
-  const taxable = Math.max(0, c.subtotal - totalDisc + quote.delivery_fee);
-  const tax = Number((taxable * taxInfo.rate).toFixed(2));
-  const grand = Number((taxable + tax + tip).toFixed(2));
+  const p = computePerVendorPricing({
+    region: $("chkRegion").value,
+    promo: $("chkPromo").value,
+    tipAmount: Number($("chkTip").value || 0),
+  });
+  if (!p) return;
 
-  $("chkAddrWrap").style.opacity = ck.fulfillmentMode === "SELF_PICKUP" ? "0.65" : "1";
+  const isPickup = ck.fulfillmentMode === "SELF_PICKUP";
+  $("chkAddrWrap").style.opacity = isPickup ? "0.65" : "1";
+
   $("checkoutEtaSummary").innerHTML = `
+    ${renderMultiVendorDeliveryNotice(p)}
     <div class="ready-banner" style="margin-bottom:0;padding:10px 14px;">
-      <span><strong>${ck.fulfillmentMode === "SELF_PICKUP" ? "🏃 Self-Pickup" : `🚚 ${esc(quote.name)}`}</strong> · Ready <strong>${esc(quote.ready_at_time)}</strong>${ck.fulfillmentMode === "DELIVERY" ? ` · Arrival <strong>${esc(quote.arrival_window)}</strong>` : ""}</span>
-      <strong class="mono text-emerald">${fmt(grand)}</strong>
+      <span><strong>${isPickup ? "🏃 Self-Pickup" : `🚚 ${esc(p.quote.name)}`}</strong> · ${p.vendorCount} Kitchen${p.vendorCount > 1 ? "s" : ""} · Ready <strong>${esc(p.quote.ready_at_time)}</strong></span>
+      <strong class="mono text-emerald">${fmt(p.grand)}</strong>
     </div>`;
 
   $("checkoutPriceBreakdown").innerHTML = `
-    <div style="display:flex;justify-content:space-between;font-size:0.86rem;"><span>Food Subtotal</span><span class="mono">${fmt(c.subtotal)}</span></div>
-    <div style="display:flex;justify-content:space-between;font-size:0.86rem;" class="text-emerald"><span>Savings / Promo</span><span class="mono">-${fmt(totalDisc)}</span></div>
-    <div style="display:flex;justify-content:space-between;font-size:0.86rem;"><span>${ck.fulfillmentMode === "SELF_PICKUP" ? "Self-Pickup Fee" : `Delivery (${esc(quote.short)})`}</span><span class="mono">${quote.delivery_fee === 0 ? "FREE" : fmt(quote.delivery_fee)}</span></div>
-    <div style="display:flex;justify-content:space-between;font-size:0.86rem;"><span>${esc(taxInfo.label)}</span><span class="mono">${fmt(tax)}</span></div>
-    <div style="display:flex;justify-content:space-between;font-size:0.86rem;"><span>Tip</span><span class="mono">${fmt(tip)}</span></div>
-    <div class="qsr-receipt-dashed"></div>
-    <div style="display:flex;justify-content:space-between;align-items:center;"><strong>Total Charge</strong><span class="qsr-grand-total" style="font-size:1.25rem;">${fmt(grand)}</span></div>`;
+    <div class="m-form-section-card" style="background:var(--surface);margin-bottom:0;">
+      <div class="m-form-section-head">
+        <strong style="font-size:0.9rem;">🧾 Complete Customer Invoice ${p.isMultiVendor ? `(${p.vendorCount} Separate Vendor Sections)` : "(Single Kitchen)"}</strong>
+        <span class="badge badge-subtle">${esc(p.taxInfo.label)}</span>
+      </div>
+      ${renderVendorInvoiceSectionsHtml(p.vendorSections, { interactiveQty: false, showInvoiceLines: true, isMultiVendor: p.isMultiVendor })}
+
+      <div class="m-inset-panel" style="padding:12px 14px;">
+        <div style="display:flex;flex-direction:column;gap:5px;font-size:0.85rem;">
+          <div style="display:flex;justify-content:space-between;"><span class="muted">Total Food Subtotal</span><span class="mono">${fmt(c.subtotal)}</span></div>
+          ${p.totalDisc > 0 ? `<div style="display:flex;justify-content:space-between;" class="text-emerald"><span>Total Savings / Promo</span><span class="mono">-${fmt(p.totalDisc)}</span></div>` : ""}
+          <div style="display:flex;justify-content:space-between;"><span class="muted">${isPickup ? "Self-Pickup Fee" : (p.isMultiVendor ? `Combined Delivery (${p.vendorCount} Kitchens)` : `Delivery (${esc(p.quote.short)})`)}</span><span class="mono">${p.deliveryFee === 0 ? "FREE" : fmt(p.deliveryFee)}</span></div>
+          <div style="display:flex;justify-content:space-between;"><span class="muted">Total ${esc(p.taxInfo.label)}</span><span class="mono">${fmt(p.tax)}</span></div>
+          <div style="display:flex;justify-content:space-between;"><span class="muted">Total Single Tip${p.isMultiVendor ? ` (auto-split across ${p.vendorCount} vendors)` : ""}</span><span class="mono">${fmt(p.tipAmount)}</span></div>
+        </div>
+        <div class="qsr-receipt-dashed"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong style="font-size:1rem;">Combined Grand Total Charge</strong>
+          <span class="qsr-grand-total" style="font-size:1.3rem;">${fmt(p.grand)}</span>
+        </div>
+      </div>
+    </div>`;
 }
+
+/* ==================== PRINTABLE PER-VENDOR CUSTOMER INVOICE MODAL ==================== */
+function buildFallbackVendorInvoices(order) {
+  if (order.vendor_invoices && order.vendor_invoices.length) return order.vendor_invoices;
+  const splits = order.vendor_splits || [];
+  const totalFood = Number(order.food_subtotal || 0);
+  return splits.map((sp, idx) => {
+    const w = totalFood > 0 ? Number(sp.gross_food || 0) / totalFood : 1 / Math.max(1, splits.length);
+    const items = (order.items || []).filter((i) => i.vendor_id === sp.vendor_id);
+    const delShare = r2(Number(order.delivery_fee || 0) * w);
+    const taxShare = r2(Number(order.tax_amount || 0) * w);
+    const tipShare = r2(Number(order.driver_tip || 0) * w);
+    const discShare = r2(Number(order.discount_amount || 0) * w);
+    return {
+      vendor_id: sp.vendor_id,
+      vendor_name: sp.vendor_name,
+      vendor_city: order.city || "",
+      items,
+      item_count: items.reduce((a, b) => a + Number(b.quantity || 0), 0),
+      food_subtotal: Number(sp.gross_food || 0),
+      discount_share: discShare,
+      delivery_fee: delShare,
+      tax_rate_pct: order.tax_rate_pct || 13,
+      tax_amount: taxShare,
+      tip_share: tipShare,
+      vendor_invoice_total: r2(Number(sp.gross_food || 0) - discShare + delShare + taxShare + tipShare),
+      ready_at_time: order.ready_at_time || "",
+    };
+  });
+}
+
+window.openOrderInvoiceModal = (orderOrNum) => {
+  const order = typeof orderOrNum === "string"
+    ? (ck.ordersCache.find((o) => o.order_number === orderOrNum) || (ck.activeTrackedOrder?.order_number === orderOrNum ? ck.activeTrackedOrder : null))
+    : orderOrNum;
+  if (!order) { toast("Invoice not found.", true); return; }
+
+  const vInvoices = buildFallbackVendorInvoices(order);
+  const isMulti = vInvoices.length > 1;
+
+  $("invModalBadge").textContent = `${order.payment_status || "CAPTURED"} · ${order.status}`;
+  $("invModalTitle").textContent = `🧾 Customer Invoice — ${order.order_number}`;
+  $("invModalSubtitle").textContent = `${order.customer_name} · ${order.delivery_address} · Paid via ${order.payment_method_label || "Card"}`;
+
+  $("invModalBody").innerHTML = `
+    ${isMulti ? `
+      <div class="m-multi-vendor-alert" style="margin-bottom:12px;">
+        <span style="font-size:1.1rem;">🧾</span>
+        <div>
+          <strong>Multi-Vendor Split Invoice (${vInvoices.length} Kitchens)</strong>
+          <p>Separate delivery fee per kitchen location. Your single tip (${fmt(order.driver_tip)}) and ${esc(order.tax_label || "GST/HST")} (${fmt(order.tax_amount)}) were automatically split across each vendor below.</p>
+        </div>
+      </div>` : ""}
+
+    ${renderVendorInvoiceSectionsHtml(vInvoices, { interactiveQty: false, showInvoiceLines: true, isMultiVendor: isMulti })}
+
+    <div class="m-inset-panel" style="padding:14px;">
+      <div style="display:flex;flex-direction:column;gap:5px;font-size:0.86rem;">
+        <div style="display:flex;justify-content:space-between;"><span>Total Food Subtotal</span><strong class="mono">${fmt(order.food_subtotal)}</strong></div>
+        ${Number(order.discount_amount || 0) > 0 ? `<div style="display:flex;justify-content:space-between;" class="text-emerald"><span>Total Savings / Promo</span><strong class="mono">-${fmt(order.discount_amount)}</strong></div>` : ""}
+        <div style="display:flex;justify-content:space-between;"><span>${order.fulfillment_mode === "SELF_PICKUP" ? "Self-Pickup Fee" : `Total Delivery (${esc(order.delivery_partner_name)})`}</span><strong class="mono">${Number(order.delivery_fee || 0) === 0 ? "FREE" : fmt(order.delivery_fee)}</strong></div>
+        <div style="display:flex;justify-content:space-between;"><span>${esc(order.tax_label || "GST / HST")}</span><strong class="mono">${fmt(order.tax_amount)}</strong></div>
+        <div style="display:flex;justify-content:space-between;"><span>Single Tip${isMulti ? " (auto-split)" : ""}</span><strong class="mono">${fmt(order.driver_tip)}</strong></div>
+      </div>
+      <div class="qsr-receipt-dashed"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong style="font-size:1.02rem;">Total Paid</strong>
+        <span class="qsr-grand-total" style="font-size:1.3rem;">${fmt(order.grand_total)}</span>
+      </div>
+    </div>
+
+    <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px;">
+      <button type="button" class="btn btn-outline btn-sm" onclick="window.print()">🖨️ Print Invoice</button>
+      <button type="button" class="btn btn-primary btn-sm" onclick="document.getElementById('orderInvoiceModal').classList.add('hidden')">Done</button>
+    </div>`;
+
+  $("orderInvoiceModal").classList.remove("hidden");
+};
 
 function renderLiveOrderTracker(order) {
   ck.activeTrackedOrder = order;
@@ -759,6 +1032,7 @@ function renderLiveOrderTracker(order) {
   const idx = Math.max(0, stages.indexOf(order.status));
   const nextStage = stages[idx + 1] || null;
   const isDone = order.status === "DELIVERED" || order.status === "PICKED_UP";
+  const vInvoices = buildFallbackVendorInvoices(order);
 
   $("liveTrackerBody").innerHTML = `
     <div class="ready-banner">
@@ -766,11 +1040,15 @@ function renderLiveOrderTracker(order) {
         <strong style="font-size:1.02rem;">🎉 Order ${esc(order.order_number)} — ${esc(order.status.replace(/_/g, " "))}</strong>
         <div class="muted-xs" style="margin-top:3px;">${isPickup ? `🏃 Self-Pickup · Ready by ${esc(order.ready_at_time || "Soon")}` : `🚚 ${esc(order.delivery_partner_name)} · Arrival ${esc(order.arrival_window || order.eta_label)}`} · Paid <strong>${fmt(order.grand_total)}</strong></div>
       </div>
-      <span class="badge ${isDone ? "badge-emerald" : "badge-primary"}">${esc(order.status)}</span>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+        <button type="button" class="btn btn-outline btn-xs" onclick="openOrderInvoiceModal('${esc(order.order_number)}')">🧾 Full Per-Vendor Invoice</button>
+        <span class="badge ${isDone ? "badge-emerald" : "badge-primary"}">${esc(order.status)}</span>
+      </div>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
       ${stages.map((s, i) => `<span class="badge ${i <= idx ? "badge-emerald" : "badge-subtle"}">${i <= idx ? "✓ " : ""}${s.replace(/_/g, " ")}</span>`).join("")}
     </div>
+    ${renderVendorInvoiceSectionsHtml(vInvoices, { interactiveQty: false, showInvoiceLines: true, isMultiVendor: vInvoices.length > 1 })}
     <div class="timeline" style="margin-bottom:14px;">
       ${(order.events || []).map((ev) => `<div class="timeline-item"><strong>${esc(ev.stage)}</strong> · <span class="muted-xs">${esc(ev.actor)}</span><div>${esc(ev.message)}</div></div>`).join("")}
     </div>
@@ -870,12 +1148,243 @@ function renderCompletionFeedbackForm(order) {
   });
 }
 
+/* ==================== VISUAL CATERING STUDIO (OPEN/CLOSE VENDOR DIVS + PHOTO FOOD PICKER) ==================== */
+window.setCatWizardStep = function setCatWizardStep(stepNum) {
+  document.querySelectorAll("#catWizardStepper .m-step").forEach((el) => {
+    const n = Number(el.dataset.cstep);
+    el.classList.toggle("active", n === stepNum);
+    el.classList.toggle("done", n < stepNum);
+  });
+  document.querySelectorAll("#cateringModal .step-panel").forEach((el) => {
+    el.classList.toggle("active", Number(el.dataset.cpanel) === stepNum);
+  });
+}
+
+function groupPickedCateringByVendor() {
+  const map = new Map();
+  ck.catSelectedItems.forEach((dish) => {
+    if (!map.has(dish.vendor_id)) {
+      const v = ck.vendors.find((x) => x.vendor_id === dish.vendor_id) || {};
+      map.set(dish.vendor_id, {
+        vendor_id: dish.vendor_id,
+        vendor_name: dish.vendor_name || v.name || dish.vendor_id,
+        vendor_city: v.city || "",
+        distance_km: v.distance_km ?? null,
+        items: [],
+      });
+    }
+    map.get(dish.vendor_id).items.push(dish);
+  });
+  return Array.from(map.values());
+}
+
+function openVisualCateringStudio() {
+  const catVendors = ck.vendors.filter((v) => v.supports_catering);
+  if (ck.catOpenVendors.size === 0 && catVendors.length) {
+    // Open the first 2 kitchens automatically so the user sees appetizing food photos immediately!
+    ck.catOpenVendors.add(catVendors[0].vendor_id);
+    if (catVendors[1]) ck.catOpenVendors.add(catVendors[1].vendor_id);
+  }
+  $("catDishSearch").value = "";
+  setCatWizardStep(1);
+  renderCateringAccordions();
+  renderCateringTray();
+  $("cateringModal").classList.remove("hidden");
+}
+
+window.toggleCatVendorAccordion = (vendorId) => {
+  if (ck.catOpenVendors.has(vendorId)) {
+    ck.catOpenVendors.delete(vendorId);
+  } else {
+    ck.catOpenVendors.add(vendorId);
+  }
+  renderCateringAccordions();
+};
+
+window.toggleCatDishPick = (itemId) => {
+  if (ck.catSelectedItems.has(itemId)) {
+    ck.catSelectedItems.delete(itemId);
+  } else {
+    const dish = ck.allDishesCatalog.find((d) => d.item_id === itemId);
+    if (dish) ck.catSelectedItems.set(itemId, dish);
+  }
+  renderCateringAccordions();
+  renderCateringTray();
+};
+
+function renderCateringAccordions() {
+  const query = ($("catDishSearch")?.value || "").trim().toLowerCase();
+  const isFrozenStyle = ck.catStyle === "Frozen Uncooked Bulk";
+  const catVendors = ck.vendors.filter((v) => v.supports_catering);
+
+  const html = catVendors
+    .map((v) => {
+      let dishes = ck.allDishesCatalog.filter((d) => d.vendor_id === v.vendor_id && (d.is_catering_available || d.is_frozen_uncooked));
+      if (!dishes.length) dishes = ck.allDishesCatalog.filter((d) => d.vendor_id === v.vendor_id);
+      if (isFrozenStyle) {
+        const frozenOnly = dishes.filter((d) => d.is_frozen_uncooked);
+        if (frozenOnly.length) dishes = frozenOnly;
+      }
+      if (query) {
+        dishes = dishes.filter((d) => `${d.name} ${d.category} ${d.description} ${v.name}`.toLowerCase().includes(query));
+      }
+      if (!dishes.length) return "";
+
+      const isOpen = Boolean(query) || ck.catOpenVendors.has(v.vendor_id);
+      const pickedCount = dishes.filter((d) => ck.catSelectedItems.has(d.item_id)).length;
+      const previewImgs = dishes.slice(0, 4).map((d) => `<img src="${esc(d.image_url)}" onerror="this.src='${FALLBACK_IMG}'" alt="${esc(d.name)}" title="${esc(d.name)}" />`).join("");
+
+      return `
+        <div class="cat-accordion-item ${isOpen ? "open" : ""}">
+          <button type="button" class="cat-accordion-head" onclick="toggleCatVendorAccordion('${esc(v.vendor_id)}')" aria-expanded="${isOpen}">
+            <div class="cat-accordion-left">
+              <img class="cat-vendor-thumb" src="${esc(v.banner_image_url)}" onerror="this.src='${FALLBACK_IMG}'" alt="${esc(v.name)}" />
+              <div style="min-width:0;">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <strong style="font-size:0.93rem;">${esc(v.name)}</strong>
+                  <span class="badge badge-amber">★ ${v.rating}</span>
+                  ${pickedCount > 0 ? `<span class="badge badge-emerald">✓ ${pickedCount} picked</span>` : ""}
+                </div>
+                <div class="muted-xs" style="margin-top:2px;">
+                  ${esc(v.business_type)} · 📍 ${v.distance_km ?? "—"} km · ${dishes.length} dish${dishes.length === 1 ? "" : "es"} · ${v.is_24_7 ? "Open 24/7" : esc(v.today_hours || "Open")}
+                </div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div class="cat-preview-thumbs">${previewImgs}</div>
+              <span class="cat-accordion-chevron">${isOpen ? "Hide Dishes ▲" : "View Dishes ▼"}</span>
+            </div>
+          </button>
+
+          <div class="cat-accordion-body">
+            <div class="cat-dish-grid">
+              ${dishes.map((d) => {
+                const picked = ck.catSelectedItems.has(d.item_id);
+                return `
+                  <div class="cat-dish-pick-card ${picked ? "picked" : ""}" onclick="toggleCatDishPick('${esc(d.item_id)}')" role="button" tabindex="0">
+                    <div class="cat-dish-photo-wrap">
+                      <img src="${esc(d.image_url)}" onerror="this.src='${FALLBACK_IMG}'" alt="${esc(d.name)}" loading="lazy" />
+                      ${picked ? `<span class="cat-picked-check">✓ Picked</span>` : ""}
+                    </div>
+                    <div class="cat-dish-card-body">
+                      <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                        <span class="badge badge-subtle">${esc(d.category)}</span>
+                        ${d.is_frozen_uncooked ? `<span class="badge badge-blue">❄️ Frozen</span>` : ""}
+                      </div>
+                      <h4>${esc(d.name)}</h4>
+                      <div class="muted-xs">${esc(d.serving_size)} · ⏱ ${d.prep_mins}m</div>
+                      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:auto;padding-top:6px;">
+                        <strong class="mono">${fmt(d.effective_price)}</strong>
+                        <span class="badge ${picked ? "badge-emerald" : "badge-primary"}">${picked ? "✓ Selected" : "+ Pick Dish"}</span>
+                      </div>
+                    </div>
+                  </div>`;
+              }).join("")}
+            </div>
+          </div>
+        </div>`;
+    })
+    .filter(Boolean)
+    .join("");
+
+  $("catVendorAccordions").innerHTML = html || `<div class="empty-box">No dishes matched "${esc(query)}". Try searching Biryani, Kabab, Samosas, Paan, Chai, or clear the search.</div>`;
+}
+
+function renderCateringTray() {
+  const picked = Array.from(ck.catSelectedItems.values());
+  const byVendor = groupPickedCateringByVendor();
+  $("catTrayHeading").textContent = `🍽️ Your Selected Catering Dishes (${picked.length} picked)`;
+  $("catTraySub").textContent = picked.length
+    ? `Chosen from ${byVendor.map((g) => g.vendor_name).join(" + ")}`
+    : "Click any food photo above to pick dishes — no need to know vendor names!";
+  $("btnCatToStep2").disabled = picked.length === 0;
+
+  $("catMultiVendorNotice").innerHTML = byVendor.length > 1
+    ? `<div class="m-multi-vendor-alert" style="margin-top:10px;margin-bottom:4px;">
+         <span style="font-size:1.1rem;">⚠️</span>
+         <div>
+           <strong>Dishes Picked from ${byVendor.length} Different Kitchens</strong>
+           <p>Each kitchen is at a different location and will prepare &amp; deliver its own catering booking separately (separate delivery/setup per kitchen).</p>
+         </div>
+       </div>`
+    : "";
+
+  $("catPickedChips").innerHTML = picked.length
+    ? picked.map((d) => `
+        <span class="cat-picked-chip">
+          <img src="${esc(d.image_url)}" onerror="this.src='${FALLBACK_IMG}'" alt="" />
+          <span>${esc(d.name)} <span class="muted-xs">(${esc(d.vendor_name.split(" ")[0])})</span></span>
+          <button type="button" onclick="toggleCatDishPick('${esc(d.item_id)}')" aria-label="Remove">✕</button>
+        </span>`).join("")
+    : "";
+}
+
+function renderCateringStep2() {
+  const byVendor = groupPickedCateringByVendor();
+  $("catStyleBadgeStep2").textContent = `${ck.catStyle} (${fmt(ck.catRate)}/guest)`;
+  $("catStep2FoodSummary").innerHTML = `
+    <div class="m-form-section-head">
+      <strong style="font-size:0.88rem;">📸 Your Picked Catering Menu (${ck.catSelectedItems.size} Dishes · ${byVendor.length} Kitchen${byVendor.length > 1 ? "s" : ""})</strong>
+      <button type="button" class="m-quick-chip" onclick="setCatWizardStep(1)">✏️ Edit Food Selection</button>
+    </div>
+    ${byVendor.map((grp, idx) => `
+      <div class="m-vendor-invoice-card accent-${idx % 4}" style="margin-bottom:${idx === byVendor.length - 1 ? 0 : 10}px;">
+        <div class="m-vendor-invoice-head" style="margin-bottom:6px;padding-bottom:6px;">
+          <div>
+            <span class="m-vendor-pill">🏪 ${byVendor.length > 1 ? `Kitchen ${idx + 1} of ${byVendor.length}` : "Selected Kitchen"}</span>
+            <strong style="font-size:0.88rem;margin-left:6px;">${esc(grp.vendor_name)}</strong>
+          </div>
+          <span class="muted-xs">📍 ${esc(grp.vendor_city)}${grp.distance_km != null ? ` (${grp.distance_km} km)` : ""}</span>
+        </div>
+        <div class="cat-picked-chips" style="margin-top:4px;">
+          ${grp.items.map((d) => `
+            <span class="cat-picked-chip">
+              <img src="${esc(d.image_url)}" onerror="this.src='${FALLBACK_IMG}'" alt="" />
+              <span>${esc(d.name)}</span>
+            </span>`).join("")}
+        </div>
+      </div>`).join("")}`;
+
+  renderCateringLiveQuote();
+}
+
+function renderCateringLiveQuote() {
+  const byVendor = groupPickedCateringByVendor();
+  if (!byVendor.length) return;
+  const guests = Math.max(10, Number($("catGuests").value || 35));
+  const payMode = $("catPayMode").value;
+  const taxInfo = ck.meta?.regions?.[ck.region] || { rate: 0.13, label: "Ontario (13% HST)" };
+
+  const perKitchenSubtotal = r2(guests * ck.catRate);
+  const perKitchenTax = r2(perKitchenSubtotal * Number(taxInfo.rate));
+  const perKitchenTotal = r2(perKitchenSubtotal + perKitchenTax);
+  const combinedTotal = r2(perKitchenTotal * byVendor.length);
+  const dueNow = payMode === "FULL" ? combinedTotal : r2(combinedTotal * 0.3);
+
+  $("catLiveQuoteBox").innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <strong style="font-size:0.9rem;">🧾 Live Catering Estimate (${guests} Guests · ${esc(ck.catStyle)})</strong>
+      <span class="badge badge-subtle">${esc(taxInfo.label)}</span>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:5px;font-size:0.84rem;">
+      <div style="display:flex;justify-content:space-between;"><span class="muted">${guests} guests × ${fmt(ck.catRate)} × ${byVendor.length} kitchen${byVendor.length > 1 ? "s" : ""}</span><strong class="mono">${fmt(perKitchenSubtotal * byVendor.length)}</strong></div>
+      <div style="display:flex;justify-content:space-between;"><span class="muted">${esc(taxInfo.label)}</span><strong class="mono">${fmt(perKitchenTax * byVendor.length)}</strong></div>
+      <div style="display:flex;justify-content:space-between;"><span class="muted">Estimated Event Total</span><strong class="mono">${fmt(combinedTotal)}</strong></div>
+    </div>
+    <div class="qsr-receipt-dashed"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong>${payMode === "FULL" ? "Pay 100% Full Now" : "30% Deposit Due Now"}</strong>
+      <span class="qsr-grand-total" style="font-size:1.25rem;">${fmt(dueNow)}</span>
+    </div>`;
+}
+
 /* ==================== LEFT MENU: MY ORDERS & FEEDBACK MODALS ==================== */
 async function openMyOrdersModal() {
   const [orders, caterings] = await Promise.all([
     api(`/api/orders?user_id=${encodeURIComponent(ck.activeUserId)}`),
     api(`/api/catering?user_id=${encodeURIComponent(ck.activeUserId)}`),
   ]);
+  ck.ordersCache = orders;
 
   $("userOrdersHistory").innerHTML = orders.length
     ? orders.map((o) => `
@@ -884,6 +1393,7 @@ async function openMyOrdersModal() {
           <div>
             <strong class="mono">${esc(o.order_number)}</strong> ·
             <span class="badge badge-blue">${esc(o.delivery_partner_name)}</span>
+            ${(o.vendor_splits || []).length > 1 ? `<span class="badge badge-amber">🏪 ${o.vendor_splits.length} Kitchens</span>` : ""}
             ${o.fulfillment_mode === "SELF_PICKUP" ? `<span class="badge badge-emerald">Self-Pickup</span>` : ""}
           </div>
           <span class="badge ${o.status === "DELIVERED" || o.status === "PICKED_UP" ? "badge-emerald" : "badge-primary"}">${esc(o.status)}</span>
@@ -891,7 +1401,8 @@ async function openMyOrdersModal() {
         <div class="muted-xs" style="margin-top:5px;">${o.items.map((i) => `${i.quantity}× ${esc(i.name)} (${esc(i.vendor_name)})`).join(" · ")}</div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;flex-wrap:wrap;gap:8px;">
           <strong class="mono">${fmt(o.grand_total)}</strong>
-          <div style="display:flex;gap:6px;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-xs" onclick="openOrderInvoiceModal('${esc(o.order_number)}')">🧾 View Invoice</button>
             <button type="button" class="btn btn-primary btn-xs" onclick="openExistingOrderTracker('${esc(o.order_number)}')">📍 Track / Rate</button>
             <button type="button" class="btn btn-danger btn-xs" onclick="reportIssue('${esc(o.order_number)}', '${esc(o.vendor_splits[0]?.vendor_id || "")}')">🛡️ Report Issue</button>
           </div>
@@ -933,6 +1444,7 @@ async function openFeedbackCenterModal() {
 
 window.openExistingOrderTracker = async (orderNum) => {
   const orders = await api(`/api/orders?user_id=${encodeURIComponent(ck.activeUserId)}`);
+  ck.ordersCache = orders;
   const found = orders.find((o) => o.order_number === orderNum);
   if (!found) return;
   $("ordersModal").classList.add("hidden");
@@ -969,7 +1481,7 @@ function bindEvents() {
   $("leftNavBackdrop").addEventListener("click", closeMobileNav);
 
   $("btnOpenLocationModal").addEventListener("click", () => $("locationModal").classList.remove("hidden"));
-  $("btnHeroBookCatering").addEventListener("click", () => $("cateringModal").classList.remove("hidden"));
+  $("btnHeroBookCatering").addEventListener("click", openVisualCateringStudio);
   $("btnResetFilters").addEventListener("click", () => handleLeftNav("all_food"));
 
   $("cityPresetSelect").addEventListener("change", (e) => {
@@ -1025,13 +1537,45 @@ function bindEvents() {
     toast(ck.promoCode && ck.meta?.promo_codes?.[ck.promoCode] ? `Promo ${ck.promoCode} applied!` : "Try WELCOME10 or PARTY15.");
   });
 
-  const modalIds = ["cartDrawer", "checkoutModal", "cateringModal", "ordersModal", "feedbackCenterModal", "dishDetailModal", "kitchenProfileModal", "locationModal"];
+  // Easy-Fill Step 2 helpers (1-click saved details, 1-click tip %, 1-click promo chips)
+  $("btnQuickFillCustomer").addEventListener("click", () => {
+    $("chkName").value = ck.customerName;
+    $("chkEmail").value = ck.customerEmail;
+    $("chkAddress").value = ck.customerAddress;
+    $("chkCity").value = ck.city;
+    $("chkRegion").value = ck.region;
+    updateCheckoutBreakdown();
+    toast("Saved contact & delivery details filled!");
+  });
+
+  document.querySelectorAll("[data-chk-tip-pct]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const pct = Number(btn.dataset.chkTipPct);
+      ck.tipPct = pct;
+      const sub = Number(ck.cart?.subtotal || 0);
+      $("chkTip").value = r2(sub * (pct / 100)).toFixed(2);
+      document.querySelectorAll("[data-chk-tip-pct]").forEach((x) => x.classList.toggle("active", x === btn));
+      updateCheckoutBreakdown();
+    });
+  });
+
+  document.querySelectorAll("[data-quick-promo]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const code = btn.dataset.quickPromo;
+      $("chkPromo").value = code;
+      ck.promoCode = code;
+      updateCheckoutBreakdown();
+      toast(`Applied promo ${code}!`);
+    });
+  });
+
+  const modalIds = ["cartDrawer", "checkoutModal", "orderInvoiceModal", "cateringModal", "ordersModal", "feedbackCenterModal", "dishDetailModal", "kitchenProfileModal", "locationModal"];
   document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => $(b.dataset.close).classList.add("hidden")));
   modalIds.forEach((id) => $(id).addEventListener("click", (e) => { if (e.target.id === id) $(id).classList.add("hidden"); }));
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeMobileNav(); modalIds.forEach((id) => $(id).classList.add("hidden")); } });
 
   const openOrderReviewWizard = () => {
-    const p = computeLivePricing();
+    const p = computePerVendorPricing();
     if (!p) return;
     $("chkName").value = ck.customerName;
     $("chkEmail").value = ck.customerEmail;
@@ -1039,6 +1583,7 @@ function bindEvents() {
     $("chkCity").value = ck.city;
     $("chkRegion").value = ck.region;
     $("chkTip").value = p.tipAmount.toFixed(2);
+    document.querySelectorAll("[data-chk-tip-pct]").forEach((x) => x.classList.toggle("active", Number(x.dataset.chkTipPct) === ck.tipPct));
     if (ck.promoCode) $("chkPromo").value = ck.promoCode;
     $("cartDrawer").classList.add("hidden");
     renderStep1Review();
@@ -1087,30 +1632,91 @@ function bindEvents() {
     }
   });
 
+  // Visual Catering Studio Controls (Open/Close Kitchens + Photo Food Picker)
+  document.querySelectorAll("#catStyleCards .cat-style-card").forEach((card) => {
+    card.addEventListener("click", () => {
+      document.querySelectorAll("#catStyleCards .cat-style-card").forEach((c) => c.classList.remove("active"));
+      card.classList.add("active");
+      ck.catStyle = card.dataset.cstyle;
+      ck.catRate = Number(card.dataset.crate || 24.5);
+      $("catStyle").value = ck.catStyle;
+      renderCateringAccordions();
+      renderCateringLiveQuote();
+    });
+  });
+
+  $("catDishSearch").addEventListener("input", renderCateringAccordions);
+  $("btnCatExpandAll").addEventListener("click", () => {
+    ck.vendors.filter((v) => v.supports_catering).forEach((v) => ck.catOpenVendors.add(v.vendor_id));
+    renderCateringAccordions();
+  });
+  $("btnCatCollapseAll").addEventListener("click", () => {
+    ck.catOpenVendors.clear();
+    renderCateringAccordions();
+  });
+
+  $("btnCatToStep2").addEventListener("click", () => {
+    if (ck.catSelectedItems.size === 0) {
+      toast("Pick at least one dish photo above first!", true);
+      return;
+    }
+    renderCateringStep2();
+    setCatWizardStep(2);
+  });
+  $("btnCatBackTo1").addEventListener("click", () => setCatWizardStep(1));
+
+  document.querySelectorAll("[data-quick-event]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $("catEventType").value = btn.dataset.quickEvent;
+      document.querySelectorAll("[data-quick-event]").forEach((x) => x.classList.toggle("active", x === btn));
+    });
+  });
+  document.querySelectorAll("[data-quick-guests]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $("catGuests").value = btn.dataset.quickGuests;
+      document.querySelectorAll("[data-quick-guests]").forEach((x) => x.classList.toggle("active", x === btn));
+      renderCateringLiveQuote();
+    });
+  });
+  ["catGuests", "catPayMode"].forEach((id) => $(id).addEventListener("input", renderCateringLiveQuote));
+
   $("cateringForm").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const byVendor = groupPickedCateringByVendor();
+    if (!byVendor.length) {
+      toast("Please pick at least one dish photo first!", true);
+      setCatWizardStep(1);
+      return;
+    }
     try {
-      const booking = await api("/api/catering", {
-        method: "POST",
-        body: JSON.stringify({
-          user_id: ck.activeUserId,
-          vendor_id: $("catVendor").value,
-          customer_name: ck.customerName,
-          customer_email: ck.customerEmail,
-          event_type: $("catEventType").value.trim(),
-          service_style: $("catStyle").value,
-          event_date: $("catDate").value,
-          event_time: $("catTime").value,
-          guest_count: Number($("catGuests").value),
-          venue_address: $("catVenue").value.trim(),
-          region: ck.region,
-          selected_dishes: $("catDishes").value.split(",").map((s) => s.trim()).filter(Boolean),
-          pay_mode: $("catPayMode").value,
-          notes: $("catNotes").value.trim(),
-        }),
-      });
+      const bookings = [];
+      for (const grp of byVendor) {
+        const booking = await api("/api/catering", {
+          method: "POST",
+          body: JSON.stringify({
+            user_id: ck.activeUserId,
+            vendor_id: grp.vendor_id,
+            customer_name: ck.customerName,
+            customer_email: ck.customerEmail,
+            event_type: $("catEventType").value.trim(),
+            service_style: ck.catStyle,
+            event_date: $("catDate").value,
+            event_time: $("catTime").value,
+            guest_count: Number($("catGuests").value),
+            venue_address: $("catVenue").value.trim(),
+            region: ck.region,
+            selected_dishes: grp.items.map((i) => i.name),
+            pay_mode: $("catPayMode").value,
+            notes: $("catNotes").value.trim(),
+          }),
+        });
+        bookings.push(booking);
+      }
+      ck.catSelectedItems.clear();
       $("cateringModal").classList.add("hidden");
-      toast(`🎉 Catering ${booking.booking_number} pre-booked! Paid ${fmt(booking.amount_paid_now)} of ${fmt(booking.total_amount)}`);
+      const totalPaid = bookings.reduce((a, b) => a + Number(b.amount_paid_now || 0), 0);
+      const totalAmt = bookings.reduce((a, b) => a + Number(b.total_amount || 0), 0);
+      toast(`🎉 Confirmed ${bookings.length} catering booking${bookings.length > 1 ? "s" : ""} (${bookings.map((b) => b.booking_number).join(", ")})! Paid ${fmt(totalPaid)} of ${fmt(totalAmt)}`);
     } catch (err) {
       toast(err.message, true);
     }

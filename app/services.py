@@ -415,6 +415,8 @@ class CloudKitchenService:
                 vendor_groups[vid] = {
                     "vendor_id": vid,
                     "name": vendor["name"],
+                    "city": vendor.get("city", ""),
+                    "address": vendor.get("address", ""),
                     "lat": float(vendor["geo"]["lat"]),
                     "lng": float(vendor["geo"]["lng"]),
                     "max_prep_mins": int(item["prep_mins"]),
@@ -513,6 +515,61 @@ class CloudKitchenService:
             )
 
         delivery_payout_total = round2(delivery_fee + driver_tip)
+
+        # Build penny-exact per-vendor invoice sections (separate delivery per vendor + auto-split GST/HST & single tip!)
+        v_fee_map = {vf["vendor_id"]: vf for vf in quote.get("vendor_delivery_fees", [])}
+        stop_map = {st["vendor_id"]: st for st in cart["routing"].get("stop_breakdown", [])}
+        vendor_invoices: list[dict[str, Any]] = []
+        v_ids = list(by_vendor.keys())
+        rem_disc = total_discount
+        rem_tax = tax_amount
+        rem_tip = driver_tip
+        for idx, vid in enumerate(v_ids):
+            is_last = idx == len(v_ids) - 1
+            v_gross = by_vendor[vid]
+            weight = (v_gross / food_subtotal) if food_subtotal > 0 else (1.0 / max(1, len(v_ids)))
+            vdoc = self.db.vendors.find_one({"vendor_id": vid}) or {}
+            v_fee_info = v_fee_map.get(vid, {})
+            v_stop = stop_map.get(vid, {})
+
+            v_disc = round2(rem_disc) if is_last else round2(total_discount * weight)
+            rem_disc = round2(rem_disc - v_disc)
+
+            v_del = 0.0 if fulfillment_mode == "SELF_PICKUP" else round2(float(v_fee_info.get("delivery_fee", 0.0)))
+            v_taxable = max(0.0, round2(v_gross - v_disc + v_del))
+            v_tax = round2(rem_tax) if is_last else round2(v_taxable * float(tax_info["rate"]))
+            rem_tax = round2(rem_tax - v_tax)
+
+            v_tip = round2(rem_tip) if is_last else round2(driver_tip * weight)
+            rem_tip = round2(rem_tip - v_tip)
+
+            v_inv_total = round2(v_taxable + v_tax + v_tip)
+            v_items = [it for it in cart["items"] if it["vendor_id"] == vid]
+
+            vendor_invoices.append(
+                {
+                    "vendor_id": vid,
+                    "vendor_name": vdoc.get("name", vid),
+                    "vendor_city": vdoc.get("city", v_stop.get("city", "")),
+                    "vendor_address": vdoc.get("address", v_stop.get("address", "")),
+                    "distance_km": v_fee_info.get("distance_km", v_stop.get("distance_km")),
+                    "items": v_items,
+                    "item_count": sum(int(i["quantity"]) for i in v_items),
+                    "food_subtotal": v_gross,
+                    "discount_share": v_disc,
+                    "delivery_fee": v_del,
+                    "tax_label": tax_info["label"],
+                    "tax_rate_pct": round2(float(tax_info["rate"]) * 100.0),
+                    "tax_amount": v_tax,
+                    "tip_share": v_tip,
+                    "vendor_invoice_total": v_inv_total,
+                    "fulfillment_mode": fulfillment_mode,
+                    "delivery_partner_name": quote["name"],
+                    "ready_at_time": v_fee_info.get("ready_at_time", quote.get("ready_at_time", "")),
+                    "arrival_window": v_fee_info.get("arrival_window", quote.get("arrival_window", "")),
+                    "eta_label": v_fee_info.get("eta_label", quote.get("eta_label", "")),
+                }
+            )
         net_platform_profit = round2(max(0.0, total_platform_cut - promo_disc * 0.5))
 
         now = utc_now_iso()
@@ -535,6 +592,7 @@ class CloudKitchenService:
             "is_mix_and_match": bool(cart["routing"]["is_mix_and_match"]),
             "items": cart["items"],
             "vendor_splits": vendor_splits,
+            "vendor_invoices": vendor_invoices,
             "fulfillment_mode": fulfillment_mode,
             "delivery_partner_id": quote["partner_id"],
             "delivery_partner_name": quote["name"],

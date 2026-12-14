@@ -1878,3 +1878,371 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); outlin
   .vp-auth-shell { grid-template-columns: 1fr; }
   .vp-ticket-grid { grid-template-columns: 1fr; }
 }
+
+
+/* ==================== MULTI-VENDOR DELIVERY NOTICE & PER-VENDOR INVOICE SECTIONS ==================== */
+.m-multi-vendor-alert {
+  border-radius: 13px;
+  padding: 11px 13px;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(249, 115, 22, 0.08));
+  border: 1.5px solid rgba(245, 158, 11, 0.55);
+  color: var(--text);
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-bottom: 12px;
+}
+.m-multi-vendor-alert strong {
+  display: block;
+  font-size: 0.83rem;
+  color: var(--text);
+  line-height: 1.3;
+}
+.m-multi-vendor-alert p {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  margin-top: 3px;
+  line-height: 1.4;
+}
+
+.m-vendor-invoice-card {
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-left-width: 4px;
+  padding: 12px 13px;
+  margin-bottom: 11px;
+  box-shadow: var(--shadow-sm);
+}
+.m-vendor-invoice-card.accent-0 { border-left-color: #0d9488; }
+.m-vendor-invoice-card.accent-1 { border-left-color: #6366f1; }
+.m-vendor-invoice-card.accent-2 { border-left-color: #f97316; }
+.m-vendor-invoice-card.accent-3 { border-left-color: #ec4899; }
+
+.m-vendor-invoice-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.m-vendor-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.71rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  background: rgba(13, 148, 136, 0.12);
+  color: #0f766e;
+}
+.m-vendor-invoice-card.accent-1 .m-vendor-pill { background: rgba(99, 102, 241, 0.12); color: #4f46e5; }
+.m-vendor-invoice-card.accent-2 .m-vendor-pill { background: rgba(249, 115, 22, 0.14); color: #c2410c; }
+.m-vendor-invoice-card.accent-3 .m-vendor-pill { background: rgba(236, 72, 153, 0.14); color: #be185d; }
+[data-theme="night"] .m-vendor-pill,
+[data-theme="black"] .m-vendor-pill { color: #5eead4; }
+[data-theme="night"] .m-vendor-invoice-card.accent-1 .m-vendor-pill,
+[data-theme="black"] .m-vendor-invoice-card.accent-1 .m-vendor-pill { color: #a5b4fc; }
+[data-theme="night"] .m-vendor-invoice-card.accent-2 .m-vendor-pill,
+[data-theme="black"] .m-vendor-invoice-card.accent-2 .m-vendor-pill { color: #fdba74; }
+
+.m-vendor-invoice-totals {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.79rem;
+}
+.m-vendor-invoice-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.m-vendor-invoice-row.total-row {
+  margin-top: 4px;
+  padding-top: 5px;
+  border-top: 1px solid var(--border);
+  font-size: 0.88rem;
+  font-weight: 800;
+}
+
+/* Easy-Fill Mantine Form Section Cards & Quick Chips */
+.m-form-section-card {
+  border-radius: 14px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+.m-form-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.m-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #0d9488;
+  color: #ffffff;
+  font-size: 0.73rem;
+  font-weight: 800;
+  margin-right: 7px;
+}
+.m-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.m-quick-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.73rem;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.m-quick-chip:hover,
+.m-quick-chip.active {
+  border-color: #0d9488;
+  background: rgba(13, 148, 136, 0.12);
+  color: #0f766e;
+}
+[data-theme="night"] .m-quick-chip.active,
+[data-theme="black"] .m-quick-chip.active {
+  color: #5eead4;
+}
+
+
+/* ==================== VISUAL CATERING STUDIO (OPEN/CLOSE VENDOR ACCORDIONS + FOOD PHOTO PICKER) ==================== */
+.cat-style-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.cat-style-card {
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+}
+.cat-style-card:hover {
+  border-color: #0d9488;
+  transform: translateY(-1px);
+}
+.cat-style-card.active {
+  border-color: #0d9488;
+  background: rgba(13, 148, 136, 0.1);
+  box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.14);
+}
+.cat-style-card strong { display: block; font-size: 0.81rem; line-height: 1.25; }
+.cat-style-card span { display: block; font-size: 0.72rem; color: var(--text-muted); margin-top: 2px; }
+
+.cat-accordion-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cat-accordion-item {
+  border-radius: 16px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.cat-accordion-item.open {
+  border-color: #0d9488;
+  box-shadow: var(--shadow-sm);
+}
+.cat-accordion-head {
+  width: 100%;
+  border: 0;
+  background: var(--surface-subtle);
+  color: var(--text);
+  padding: 13px 15px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  text-align: left;
+  flex-wrap: wrap;
+}
+.cat-accordion-head:hover { background: var(--surface-hover); }
+.cat-accordion-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+.cat-vendor-thumb {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+}
+.cat-preview-thumbs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.cat-preview-thumbs img {
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1.5px solid var(--surface);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+}
+.cat-accordion-chevron {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+.cat-accordion-item.open .cat-accordion-chevron {
+  border-color: #0d9488;
+  color: #0f766e;
+  background: rgba(13, 148, 136, 0.1);
+}
+.cat-accordion-body {
+  display: none;
+  padding: 14px 15px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.cat-accordion-item.open .cat-accordion-body {
+  display: block;
+}
+
+.cat-dish-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 12px;
+}
+.cat-dish-pick-card {
+  border-radius: 14px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-subtle);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.cat-dish-pick-card:hover {
+  transform: translateY(-2px);
+  border-color: #0d9488;
+}
+.cat-dish-pick-card.picked {
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.08);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+}
+.cat-dish-photo-wrap {
+  position: relative;
+  height: 124px;
+  overflow: hidden;
+  background: #0f172a;
+}
+.cat-dish-photo-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.cat-picked-check {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #10b981;
+  color: #ffffff;
+  font-size: 0.71rem;
+  font-weight: 800;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+}
+.cat-dish-card-body {
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+}
+.cat-dish-card-body h4 {
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.28;
+}
+
+.cat-tray-bar {
+  margin-top: 14px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-subtle);
+  padding: 12px 14px;
+}
+.cat-picked-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.cat-picked-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 9px 4px 4px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+.cat-picked-chip img {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.cat-picked-chip button {
+  border: 0;
+  background: transparent;
+  color: var(--rose);
+  font-weight: 800;
+  cursor: pointer;
+  padding: 0 3px;
+}
