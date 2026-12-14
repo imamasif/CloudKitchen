@@ -238,3 +238,64 @@ def test_catering_prebooking_dispute_resolution_learning_and_csv_report(client: 
     csv_r = client.get("/api/admin/reports/ledger.csv")
     assert csv_r.status_code == 200
     assert "order_number,created_at,status" in csv_r.text
+
+
+def test_vendor_working_hours_self_pickup_and_multidimensional_feedback(client: TestClient) -> None:
+    # 1. Inspect full vendor profile with structured weekly working hours & menu
+    vp = client.get("/api/vendors/VND-LAHORI-BBQ?lat=43.6532&lng=-79.3832")
+    assert vp.status_code == 200
+    profile = vp.json()
+    assert "Mon" in profile["vendor"]["weekly_hours"]
+    assert "Sun" in profile["vendor"]["weekly_hours"]
+    assert profile["vendor"]["today_hours"] != ""
+    assert len(profile["menu"]) >= 2
+
+    # 2. Place a Self-Pickup order ($0 delivery fee, exact ready_at_time) and complete it -> PICKED_UP
+    client.put("/api/cart?lat=43.6532&lng=-79.3832", json={"user_id": "USR-1003", "menu_item_id": "ITM-001", "quantity": 1})
+    chk = client.post(
+        "/api/checkout",
+        json={
+            "user_id": "USR-1003",
+            "customer_name": "Priya Sharma",
+            "customer_email": "priya.sharma@example.ca",
+            "delivery_address": "88 Queens Quay W, Toronto, ON",
+            "city": "Toronto",
+            "region": "ON",
+            "customer_lat": 43.6406,
+            "customer_lng": -79.3802,
+            "fulfillment_mode": "SELF_PICKUP",
+            "delivery_partner_id": "self_pickup",
+            "tip_amount": 2.00,
+        },
+    )
+    assert chk.status_code == 201
+    order = chk.json()
+    assert order["fulfillment_mode"] == "SELF_PICKUP"
+    assert order["delivery_fee"] == 0.0
+    assert order["ready_at_time"] != ""
+
+    done = client.post(f"/api/orders/{order['order_number']}/status", json={"status": "PICKED_UP", "actor": "VendorKitchen"})
+    assert done.status_code == 200
+    assert done.json()["status"] == "PICKED_UP"
+
+    # 3. Submit 4-dimensional end-to-end feedback -> marks feedback_submitted & awards +25 loyalty pts
+    users_before = {u["user_id"]: u for u in client.get("/api/users").json()}
+    pts_before = users_before["USR-1003"]["loyalty_points"]
+
+    fb = client.post(
+        "/api/reviews",
+        json={
+            "order_id": order["order_number"],
+            "vendor_id": "VND-LAHORI-BBQ",
+            "user_id": "USR-1003",
+            "customer_name": "Priya Sharma",
+            "rating": 5,
+            "food_quality_rating": 5,
+            "timeliness_rating": 5,
+            "packaging_rating": 5,
+            "comment": "Ready right at the promised pickup clock time and packed hot!",
+        },
+    )
+    assert fb.status_code == 201
+    users_after = {u["user_id"]: u for u in client.get("/api/users").json()}
+    assert users_after["USR-1003"]["loyalty_points"] == pts_before + 25

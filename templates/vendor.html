@@ -230,7 +230,9 @@
           <div class="field"><label>Province / State</label><select id="regRegion"></select></div>
           <div class="field"><label>Google Latitude</label><input type="number" id="regLat" step="0.0001" value="43.6540" required /></div>
           <div class="field"><label>Google Longitude</label><input type="number" id="regLng" step="0.0001" value="-79.3945" required /></div>
-          <div class="field full-span"><label>Schedule / Operating Hours</label><input type="text" id="regSchedule" value="Open 24/7 (Delivery & Pre-Booking)" /></div>
+          <div class="field"><label>Weekday Working Hours (Mon–Fri)</label><input type="text" id="regWeekdayHrs" value="09:00 AM - 11:00 PM" required /></div>
+          <div class="field"><label>Weekend Working Hours (Sat–Sun)</label><input type="text" id="regWeekendHrs" value="10:00 AM - 11:30 PM" required /></div>
+          <div class="field full-span"><label>Customer Self-Pickup Instructions</label><input type="text" id="regPickupNotes" value="Ring front pickup bell and show your CloudKitchen order #" /></div>
           <div class="field full-span"><label>Kitchen Story / Bio</label><input type="text" id="regBio" placeholder="Family recipes, 100% Halal, fresh daily + frozen party boxes..." /></div>
           <div class="full-span" style="display:flex;gap:16px;flex-wrap:wrap;">
             <label class="check-inline"><input type="checkbox" id="reg247" checked /> 🌙 24/7 Operations</label>

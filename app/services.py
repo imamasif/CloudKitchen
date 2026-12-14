@@ -14,7 +14,7 @@ from app.config import (
     get_loyalty_tier,
     get_tax_info,
 )
-from app.db import MongoStore, utc_now_iso
+from app.db import MongoStore, default_weekly_hours, utc_now_iso
 from app.geo import compute_multi_vendor_eta_and_quotes, google_maps_url, haversine_km
 from app.media_library import resolve_dish_image, resolve_dish_media
 
@@ -66,6 +66,8 @@ class CloudKitchenService:
 
         out: list[dict[str, Any]] = []
         q_lower = (search or "").strip().lower()
+        from datetime import datetime
+        today_key = datetime.now().strftime("%a")
         for v in vendors:
             assert v is not None
             if q_lower:
@@ -76,6 +78,10 @@ class CloudKitchenService:
             lng = float(v["geo"]["lng"])
             v["dish_count"] = dish_counts[v["vendor_id"]]
             v["maps_url"] = google_maps_url(lat, lng)
+            wh = v.get("weekly_hours") or default_weekly_hours(bool(v.get("is_24_7")), v.get("schedule_hours", ""))
+            v["weekly_hours"] = wh
+            v["today_hours"] = wh.get(today_key, v.get("schedule_hours", "Open Daily"))
+            v["is_open_now"] = bool(v.get("is_24_7") or (str(v["today_hours"]).lower() != "closed"))
             if customer_lat is not None and customer_lng is not None:
                 dist = haversine_km(customer_lat, customer_lng, lat, lng)
                 v["distance_km"] = dist
@@ -91,10 +97,21 @@ class CloudKitchenService:
             out.sort(key=lambda x: x.get("rating", 0), reverse=True)
         return out
 
+    def get_vendor_profile(self, vendor_id: str, customer_lat: float | None = None, customer_lng: float | None = None) -> dict[str, Any]:
+        vendors = self.list_vendors(customer_lat=customer_lat, customer_lng=customer_lng, include_non_active=True)
+        vendor = next((v for v in vendors if v["vendor_id"] == vendor_id), None)
+        if not vendor:
+            raise ValueError(f"Vendor '{vendor_id}' not found.")
+        menu = self.list_menu_items(customer_lat=customer_lat, customer_lng=customer_lng, vendor_id=vendor_id)
+        reviews = [strip_mongo_id(r) for r in self.db.reviews.find({"vendor_id": vendor_id}).sort("created_at", -1)]
+        return {"vendor": vendor, "menu": menu, "reviews": reviews}
+
     def register_vendor(self, payload: dict[str, Any]) -> dict[str, Any]:
         now = utc_now_iso()
         vendor_id = f"VND-{uuid.uuid4().hex[:6].upper()}"
         banner_url, _ = resolve_dish_image(payload["name"], (payload.get("cuisine_specialties") or ["Home Party Catering"])[0], payload.get("banner_image_url"))
+        sched = payload.get("schedule_hours") or ("Open 24/7" if payload.get("is_24_7") else "09:00 - 23:00 Daily")
+        weekly = payload.get("weekly_hours") or default_weekly_hours(bool(payload.get("is_24_7", False)), sched)
         doc = {
             "vendor_id": vendor_id,
             "name": payload["name"].strip(),
@@ -109,7 +126,9 @@ class CloudKitchenService:
             "address": payload["address"].strip(),
             "geo": {"lat": float(payload["lat"]), "lng": float(payload["lng"])},
             "is_24_7": bool(payload.get("is_24_7", False)),
-            "schedule_hours": payload.get("schedule_hours") or ("Open 24/7" if payload.get("is_24_7") else "09:00 - 23:00 Daily"),
+            "schedule_hours": sched,
+            "weekly_hours": weekly,
+            "pickup_instructions": payload.get("pickup_instructions") or f"Present order # at {payload['name'].strip()} pickup counter.",
             "supports_catering": bool(payload.get("supports_catering", True)),
             "supports_frozen_bulk": bool(payload.get("supports_frozen_bulk", False)),
             "delivery_partners": payload.get("delivery_partners") or ["skip_the_dishes", "uber_eats", "cloudkitchen_fleet"],
@@ -426,11 +445,14 @@ class CloudKitchenService:
         if not cart["items"]:
             raise ValueError("Your cart is empty. Add delicious dishes from one or more kitchens first!")
 
-        partner_id = payload.get("delivery_partner_id", "cloudkitchen_fleet")
+        fulfillment_mode = payload.get("fulfillment_mode", "DELIVERY")
+        partner_id = "self_pickup" if fulfillment_mode == "SELF_PICKUP" else payload.get("delivery_partner_id", "cloudkitchen_fleet")
         quote = next(
             (q for q in cart["routing"]["partner_quotes"] if q["partner_id"] == partner_id),
             cart["routing"]["partner_quotes"][0],
         )
+        if quote["partner_id"] == "self_pickup":
+            fulfillment_mode = "SELF_PICKUP"
 
         food_subtotal = float(cart["subtotal"])
         # Compute loyalty + promo code discounts
@@ -501,8 +523,12 @@ class CloudKitchenService:
             "is_mix_and_match": bool(cart["routing"]["is_mix_and_match"]),
             "items": cart["items"],
             "vendor_splits": vendor_splits,
+            "fulfillment_mode": fulfillment_mode,
             "delivery_partner_id": quote["partner_id"],
             "delivery_partner_name": quote["name"],
+            "ready_at_time": quote.get("ready_at_time", ""),
+            "arrival_window": quote.get("arrival_window", ""),
+            "feedback_submitted": False,
             "food_subtotal": food_subtotal,
             "discount_amount": total_discount,
             "promo_code_used": promo_code if promo_disc > 0 else "",
@@ -685,26 +711,43 @@ class CloudKitchenService:
             "user_id": payload["user_id"],
             "customer_name": payload["customer_name"].strip(),
             "rating": int(payload["rating"]),
+            "food_quality_rating": int(payload.get("food_quality_rating", payload["rating"])),
+            "timeliness_rating": int(payload.get("timeliness_rating", payload["rating"])),
+            "packaging_rating": int(payload.get("packaging_rating", payload["rating"])),
             "comment": payload["comment"].strip(),
             "created_at": now,
         }
         self.db.reviews.insert_one(doc)
+        self.db.orders.update_one(
+            {"order_number": payload["order_id"]},
+            {
+                "$set": {"feedback_submitted": True, "updated_at": now},
+                "$push": {
+                    "events": {
+                        "stage": "FEEDBACK_RECEIVED",
+                        "actor": payload["customer_name"].strip(),
+                        "message": f"End-to-end feedback: {doc['rating']}★ overall (Food {doc['food_quality_rating']}★ · Speed {doc['timeliness_rating']}★ · Packaging {doc['packaging_rating']}★).",
+                        "created_at": now,
+                    }
+                },
+            },
+        )
+        self.db.users.update_one({"user_id": payload["user_id"]}, {"$inc": {"loyalty_points": 25}})
 
-        # Recalculate vendor rating
         all_revs = list(self.db.reviews.find({"vendor_id": vendor["vendor_id"]}))
         avg_r = round(sum(int(r["rating"]) for r in all_revs) / len(all_revs), 2)
         self.db.vendors.update_one(
             {"vendor_id": vendor["vendor_id"]},
             {"$set": {"rating": avg_r, "review_count": len(all_revs), "updated_at": now}},
         )
-        if int(payload["rating"]) <= 2:
+        if int(payload["rating"]) <= 3 or int(doc["timeliness_rating"]) <= 3 or int(doc["packaging_rating"]) <= 3:
             self.db.learning_insights.insert_one(
                 {
                     "insight_id": f"LRN-{uuid.uuid4().hex[:5].upper()}",
-                    "category": "Low-Rating Early Warning",
+                    "category": "End-to-End Feedback Learning",
                     "source_vendor": vendor["name"],
-                    "lesson": f"Customer gave {payload['rating']}★ remark: \"{payload['comment'][:120]}\". Recommend immediate quality check & coaching.",
-                    "impact": "Admin notified for vendor quality review or revocation if pattern repeats.",
+                    "lesson": f"Order {payload['order_id']} scored Overall {doc['rating']}★ / Food {doc['food_quality_rating']}★ / Speed {doc['timeliness_rating']}★ / Packaging {doc['packaging_rating']}★: \"{payload['comment'][:120]}\".",
+                    "impact": "Automatically shared across kitchens & delivery teams to keep improving.",
                     "created_at": now,
                 }
             )

@@ -100,7 +100,7 @@ async function refreshActiveVendor() {
     .map((o) => {
       const sp = (o.vendor_splits || []).find((s) => s.vendor_id === v.vendor_id) || { gross_food: 0, platform_cut: 0, vendor_payout: 0 };
       const myItems = (o.items || []).filter((i) => i.vendor_id === v.vendor_id);
-      const nextMap = { ACCEPTED: "PREPARING", PREPARING: "READY_FOR_PICKUP", READY_FOR_PICKUP: "OUT_FOR_DELIVERY", OUT_FOR_DELIVERY: "DELIVERED" };
+      const nextMap = o.fulfillment_mode === "SELF_PICKUP" ? { ACCEPTED: "PREPARING", PREPARING: "READY_FOR_PICKUP", READY_FOR_PICKUP: "PICKED_UP" } : { ACCEPTED: "PREPARING", PREPARING: "READY_FOR_PICKUP", READY_FOR_PICKUP: "OUT_FOR_DELIVERY", OUT_FOR_DELIVERY: "DELIVERED" };
       const nxt = nextMap[o.status];
       return `
         <tr>
@@ -225,7 +225,11 @@ document.addEventListener("DOMContentLoaded", () => {
           region: $("regRegion").value,
           lat: Number($("regLat").value),
           lng: Number($("regLng").value),
-          schedule_hours: $("regSchedule").value.trim(),
+          schedule_hours: $("reg247").checked ? "Open 24/7" : `Mon-Fri ${$("regWeekdayHrs").value.trim()} · Sat-Sun ${$("regWeekendHrs").value.trim()}`,
+          weekly_hours: $("reg247").checked
+            ? { Mon: "Open 24 Hours", Tue: "Open 24 Hours", Wed: "Open 24 Hours", Thu: "Open 24 Hours", Fri: "Open 24 Hours", Sat: "Open 24 Hours", Sun: "Open 24 Hours" }
+            : { Mon: $("regWeekdayHrs").value.trim(), Tue: $("regWeekdayHrs").value.trim(), Wed: $("regWeekdayHrs").value.trim(), Thu: $("regWeekdayHrs").value.trim(), Fri: $("regWeekdayHrs").value.trim(), Sat: $("regWeekendHrs").value.trim(), Sun: $("regWeekendHrs").value.trim() },
+          pickup_instructions: $("regPickupNotes").value.trim(),
           bio: $("regBio").value.trim(),
           is_24_7: $("reg247").checked,
           supports_catering: $("regCatering").checked,

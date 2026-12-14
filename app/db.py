@@ -13,6 +13,21 @@ from app.config import DEFAULT_PLATFORM_SETTINGS, MONGO_DB_NAME, MONGO_URI
 from app.media_library import resolve_dish_media
 
 
+def default_weekly_hours(is_24_7: bool, schedule_hours: str = "09:00 - 23:00") -> dict[str, str]:
+    if is_24_7:
+        return {d: "Open 24 Hours" for d in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")}
+    hrs = schedule_hours.replace("Daily", "").strip() or "09:00 - 23:00"
+    return {
+        "Mon": hrs,
+        "Tue": hrs,
+        "Wed": hrs,
+        "Thu": hrs,
+        "Fri": hrs,
+        "Sat": hrs,
+        "Sun": hrs,
+    }
+
+
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
@@ -80,6 +95,16 @@ class MongoStore:
                             "gallery_images": media["gallery_images"],
                             "video_url": media["video_url"],
                             "video_source": media["video_source"],
+                        }
+                    },
+                )
+            for v in self.db.vendors.find({"weekly_hours": {"$exists": False}}):
+                self.db.vendors.update_one(
+                    {"_id": v["_id"]},
+                    {
+                        "$set": {
+                            "weekly_hours": default_weekly_hours(bool(v.get("is_24_7")), v.get("schedule_hours", "")),
+                            "pickup_instructions": f"Present order # at {v['name']} pickup counter ({v['address']}).",
                         }
                     },
                 )
@@ -271,6 +296,9 @@ class MongoStore:
                 "updated_at": now,
             },
         ]
+        for v in vendors:
+            v["weekly_hours"] = default_weekly_hours(bool(v["is_24_7"]), v["schedule_hours"])
+            v["pickup_instructions"] = f"Present order # at {v['name']} pickup window ({v['address']})."
         self.db.vendors.insert_many(vendors)
 
         # 2. Seed 18 Rich Menu Items covering EVERY dish category (some intentionally blank image_url to prove Built-in Studio Auto-Photos!)

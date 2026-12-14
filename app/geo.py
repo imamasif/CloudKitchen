@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import math
+from datetime import datetime, timedelta
 from typing import Any
 
 from app.config import DELIVERY_PARTNERS
+
+
+def _fmt_clock(dt: datetime) -> str:
+    return dt.strftime("%I:%M %p").lstrip("0")
 
 
 def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -82,6 +87,10 @@ def compute_multi_vendor_eta_and_quotes(
         for v in ordered
     ]
 
+    now_local = datetime.now()
+    ready_at_dt = now_local + timedelta(minutes=parallel_prep_mins)
+    ready_at_label = _fmt_clock(ready_at_dt)
+
     partner_quotes: list[dict[str, Any]] = []
     for p in DELIVERY_PARTNERS.values():
         if p["id"] == "self_pickup":
@@ -95,6 +104,9 @@ def compute_multi_vendor_eta_and_quotes(
             eta_min = int(parallel_prep_mins + drive_mins + handoff_mins + p["dispatch_buffer_mins"])
             eta_max = eta_min + 8 + (extra_stops * 2)
 
+        arr_start = _fmt_clock(now_local + timedelta(minutes=eta_min))
+        arr_end = _fmt_clock(now_local + timedelta(minutes=eta_max))
+
         partner_quotes.append(
             {
                 "partner_id": p["id"],
@@ -107,6 +119,8 @@ def compute_multi_vendor_eta_and_quotes(
                 "eta_min_mins": eta_min,
                 "eta_max_mins": eta_max,
                 "eta_label": f"{eta_min}–{eta_max} mins",
+                "ready_at_time": ready_at_label,
+                "arrival_window": f"{arr_start} – {arr_end}",
                 "available_24_7": p["available_24_7"],
             }
         )
@@ -118,6 +132,7 @@ def compute_multi_vendor_eta_and_quotes(
         "is_mix_and_match": len(ordered) > 1,
         "total_route_km": route_km,
         "parallel_prep_mins": parallel_prep_mins,
+        "ready_at_time": ready_at_label,
         "handoff_mins": handoff_mins,
         "stop_breakdown": stop_breakdown,
         "partner_quotes": partner_quotes,

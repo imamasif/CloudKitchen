@@ -107,6 +107,13 @@ def create_app(*, use_mock_db: bool = False, db_name: str | None = None) -> Fast
             search=search,
         )
 
+    @app.get("/api/vendors/{vendor_id}")
+    def get_vendor_profile(vendor_id: str, lat: float | None = None, lng: float | None = None) -> dict[str, Any]:
+        try:
+            return svc.get_vendor_profile(vendor_id, customer_lat=lat, customer_lng=lng)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
     @app.post("/api/vendors", status_code=201)
     def register_vendor(payload: VendorCreateRequest) -> dict[str, Any]:
         return svc.register_vendor(payload.model_dump())

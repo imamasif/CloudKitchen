@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 from pydantic import BaseModel, Field
 
 
@@ -21,6 +21,8 @@ class VendorCreateRequest(BaseModel):
     lng: float = Field(..., ge=-180, le=180)
     is_24_7: bool = False
     schedule_hours: str = Field("09:00 - 23:00 Daily", max_length=100)
+    weekly_hours: dict[str, str] = Field(default_factory=dict)
+    pickup_instructions: str = Field("Show your order # at the front pickup window.", max_length=240)
     supports_catering: bool = True
     supports_frozen_bulk: bool = False
     delivery_partners: list[str] = Field(
@@ -94,6 +96,7 @@ class CheckoutOrderRequest(BaseModel):
     region: str = Field("ON", max_length=20)
     customer_lat: float = Field(43.6532, ge=-90, le=90)
     customer_lng: float = Field(-79.3832, ge=-180, le=180)
+    fulfillment_mode: Literal["DELIVERY", "SELF_PICKUP"] = "DELIVERY"
     delivery_partner_id: str = Field("cloudkitchen_fleet")
     tip_amount: float = Field(0.0, ge=0.0, le=500.0)
     promo_code: str = ""
@@ -109,6 +112,7 @@ class OrderStatusAdvanceRequest(BaseModel):
         "READY_FOR_PICKUP",
         "OUT_FOR_DELIVERY",
         "DELIVERED",
+        "PICKED_UP",
         "CANCELLED",
     ]
     actor: str = "VendorKitchen"
@@ -143,6 +147,9 @@ class ReviewCreateRequest(BaseModel):
     user_id: str
     customer_name: str
     rating: int = Field(..., ge=1, le=5)
+    food_quality_rating: int = Field(5, ge=1, le=5)
+    timeliness_rating: int = Field(5, ge=1, le=5)
+    packaging_rating: int = Field(5, ge=1, le=5)
     comment: str = Field(..., min_length=3, max_length=600)
 
 
