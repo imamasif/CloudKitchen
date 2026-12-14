@@ -6,6 +6,14 @@ import csv
 import io
 import uuid
 from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+
+from app.auth import (
+    DEFAULT_DEMO_VENDOR_PASSWORD,
+    generate_session_token,
+    hash_password,
+    verify_password,
+)
 from typing import Any
 
 from app.config import (
@@ -26,7 +34,7 @@ def round2(v: float) -> float:
 def strip_mongo_id(doc: dict[str, Any] | None) -> dict[str, Any] | None:
     if doc is None:
         return None
-    return {k: v for k, v in doc.items() if k != "_id"}
+    return {k: v for k, v in doc.items() if k not in ("_id", "password_hash")}
 
 
 class CloudKitchenService:
@@ -107,6 +115,9 @@ class CloudKitchenService:
         return {"vendor": vendor, "menu": menu, "reviews": reviews}
 
     def register_vendor(self, payload: dict[str, Any]) -> dict[str, Any]:
+        email_norm = payload["owner_email"].strip().lower()
+        if self.db.vendors.find_one({"owner_email": email_norm}):
+            raise ValueError(f"A kitchen account with email '{email_norm}' is already registered. Please sign in.")
         now = utc_now_iso()
         vendor_id = f"VND-{uuid.uuid4().hex[:6].upper()}"
         banner_url, _ = resolve_dish_image(payload["name"], (payload.get("cuisine_specialties") or ["Home Party Catering"])[0], payload.get("banner_image_url"))
@@ -116,7 +127,8 @@ class CloudKitchenService:
             "vendor_id": vendor_id,
             "name": payload["name"].strip(),
             "owner_name": payload["owner_name"].strip(),
-            "owner_email": payload["owner_email"].strip(),
+            "owner_email": email_norm,
+            "password_hash": hash_password(payload.get("password") or DEFAULT_DEMO_VENDOR_PASSWORD),
             "phone": payload.get("phone", "").strip(),
             "business_type": payload["business_type"],
             "cuisine_specialties": payload.get("cuisine_specialties") or ["Curry & Traditional"],
@@ -1006,4 +1018,470 @@ class CloudKitchenService:
         for o in orders:
             if o:
                 writer.writerow(o)
+        return buf.getvalue()
+
+    # ==================== VENDOR AUTHENTICATION, LIVE REACT FEED & BILLING STATEMENTS ====================
+
+    def list_demo_vendor_accounts(self) -> list[dict[str, Any]]:
+        """Return public non-sensitive demo kitchen login options for quick testing."""
+        vendors = self.db.vendors.find({"status": {"$ne": "REVOKED"}}).sort("rating", -1)
+        out: list[dict[str, Any]] = []
+        for v in vendors:
+            out.append(
+                {
+                    "vendor_id": v["vendor_id"],
+                    "name": v["name"],
+                    "owner_name": v["owner_name"],
+                    "owner_email": v["owner_email"],
+                    "business_type": v["business_type"],
+                    "city": v["city"],
+                    "commission_pct": v.get("commission_pct", 15.0),
+                    "status": v.get("status", "ACTIVE"),
+                }
+            )
+        return out
+
+    def create_vendor_session(self, vendor_id: str) -> dict[str, Any]:
+        vendor = self.db.vendors.find_one({"vendor_id": vendor_id})
+        if not vendor:
+            raise ValueError("Kitchen account not found.")
+        now_dt = datetime.now(timezone.utc).replace(microsecond=0)
+        token = generate_session_token()
+        self.db.vendor_sessions.insert_one(
+            {
+                "token": token,
+                "vendor_id": vendor_id,
+                "created_at": now_dt.isoformat(),
+                "expires_at": (now_dt + timedelta(days=7)).isoformat(),
+            }
+        )
+        return {"token": token, "vendor": self._hydrate_vendor_auth_profile(vendor)}
+
+    def _hydrate_vendor_auth_profile(self, raw_vendor: dict[str, Any]) -> dict[str, Any]:
+        v = strip_mongo_id(raw_vendor)
+        assert v is not None
+        today_key = datetime.now().strftime("%a")
+        wh = v.get("weekly_hours") or default_weekly_hours(bool(v.get("is_24_7")), v.get("schedule_hours", ""))
+        v["weekly_hours"] = wh
+        v["today_hours"] = wh.get(today_key, v.get("schedule_hours", "Open Daily"))
+        v["maps_url"] = google_maps_url(float(v["geo"]["lat"]), float(v["geo"]["lng"]))
+        v["dish_count"] = self.db.menu_items.count_documents({"vendor_id": v["vendor_id"]})
+        return v
+
+    def vendor_login(self, email: str, password: str) -> dict[str, Any]:
+        email_norm = email.strip().lower()
+        vendor = self.db.vendors.find_one({"owner_email": email_norm})
+        if not vendor:
+            for cand in self.db.vendors.find():
+                if str(cand.get("owner_email", "")).strip().lower() == email_norm:
+                    vendor = cand
+                    break
+        if not vendor:
+            raise ValueError("No registered kitchen account found for that email.")
+        stored_hash = vendor.get("password_hash", "")
+        if not verify_password(password, stored_hash):
+            raise ValueError("Invalid email or password. Please check your credentials and try again.")
+        if vendor.get("status") == "REVOKED":
+            reason = vendor.get("revocation_reason") or "Compliance review"
+            raise ValueError(f"This kitchen account has been revoked ({reason}). Contact CloudKitchen Support.")
+        return self.create_vendor_session(vendor["vendor_id"])
+
+    def get_vendor_by_token(self, token: str | None) -> dict[str, Any] | None:
+        if not token:
+            return None
+        sess = self.db.vendor_sessions.find_one({"token": token})
+        if not sess:
+            return None
+        try:
+            exp = datetime.fromisoformat(sess["expires_at"])
+            if exp < datetime.now(timezone.utc):
+                self.db.vendor_sessions.delete_one({"token": token})
+                return None
+        except Exception:
+            pass
+        vendor = self.db.vendors.find_one({"vendor_id": sess["vendor_id"]})
+        if not vendor:
+            return None
+        return self._hydrate_vendor_auth_profile(vendor)
+
+    def vendor_logout(self, token: str | None) -> None:
+        if token:
+            self.db.vendor_sessions.delete_one({"token": token})
+
+    def _enrich_vendor_order(self, order: dict[str, Any], vendor_id: str) -> dict[str, Any]:
+        """Shape an order strictly from this vendor's perspective: items to cook, exact handoff recipient, and payout after cut."""
+        my_items = [it for it in order.get("items", []) if it.get("vendor_id") == vendor_id]
+        my_split = next(
+            (s for s in order.get("vendor_splits", []) if s.get("vendor_id") == vendor_id),
+            {"vendor_id": vendor_id, "gross_food": 0.0, "commission_pct": 15.0, "platform_cut": 0.0, "vendor_payout": 0.0},
+        )
+        fulfillment_mode = order.get("fulfillment_mode") or (
+            "SELF_PICKUP" if order.get("delivery_partner_id") == "self_pickup" else "DELIVERY"
+        )
+        partner_name = order.get("delivery_partner_name") or "CloudKitchen 24/7 Fleet"
+        order_digits = "".join(ch for ch in str(order.get("order_number", "0000")) if ch.isdigit())[-4:] or "1001"
+        handoff_pin = f"PIN-{order_digits}"
+        other_kitchens = max(0, len(order.get("vendor_splits", [])) - 1)
+
+        if fulfillment_mode == "SELF_PICKUP":
+            handoff_recipient = f"Customer: {order.get('customer_name', 'Guest')} (Self-Pickup)"
+            handoff_badge = "SELF-PICKUP AT COUNTER"
+            handoff_instructions = (
+                f"Hand directly to customer {order.get('customer_name', 'Guest')} at your pickup counter. "
+                f"Verify {order.get('order_number')} / {handoff_pin}. Promised ready time: {order.get('ready_at_time') or 'ASAP'}."
+            )
+            next_map = {
+                "ACCEPTED": "PREPARING",
+                "PREPARING": "READY_FOR_PICKUP",
+                "READY_FOR_PICKUP": "PICKED_UP",
+            }
+            next_label_map = {
+                "PREPARING": "🔥 Start Preparing",
+                "READY_FOR_PICKUP": "✅ Ready for Customer Pickup",
+                "PICKED_UP": "🤝 Mark Handed to Customer",
+            }
+        else:
+            handoff_recipient = f"{partner_name} Courier"
+            handoff_badge = f"DELIVERY VIA {partner_name.upper()}"
+            mix_note = (
+                f" Multi-kitchen order (+{other_kitchens} other kitchen) — have sealed bag ready on time so courier stays on schedule!"
+                if other_kitchens > 0
+                else ""
+            )
+            handoff_instructions = (
+                f"Pack hot & tamper-sealed for {handoff_recipient}. "
+                f"Courier delivers to {order.get('customer_name')} ({order.get('delivery_address')}, {order.get('city')}). "
+                f"Verify {order.get('order_number')} / {handoff_pin}.{mix_note}"
+            )
+            next_map = {
+                "ACCEPTED": "PREPARING",
+                "PREPARING": "READY_FOR_PICKUP",
+                "READY_FOR_PICKUP": "OUT_FOR_DELIVERY",
+                "OUT_FOR_DELIVERY": "DELIVERED",
+            }
+            next_label_map = {
+                "PREPARING": "🔥 Start Preparing",
+                "READY_FOR_PICKUP": "✅ Mark Ready for Courier",
+                "OUT_FOR_DELIVERY": f"🛵 Handed to {partner_name}",
+                "DELIVERED": "✓ Confirm Delivered",
+            }
+
+        nxt = next_map.get(order.get("status", ""))
+        max_prep = max((int(it.get("prep_mins", 15)) for it in my_items), default=15)
+
+        return {
+            "order_number": order["order_number"],
+            "status": order["status"],
+            "created_at": order.get("created_at", ""),
+            "updated_at": order.get("updated_at", ""),
+            "customer_name": order.get("customer_name", ""),
+            "customer_email": order.get("customer_email", ""),
+            "delivery_address": order.get("delivery_address", ""),
+            "city": order.get("city", ""),
+            "region": order.get("region", ""),
+            "fulfillment_mode": fulfillment_mode,
+            "delivery_partner_id": order.get("delivery_partner_id", ""),
+            "delivery_partner_name": partner_name,
+            "handoff_recipient": handoff_recipient,
+            "handoff_badge": handoff_badge,
+            "handoff_pin": handoff_pin,
+            "handoff_instructions": handoff_instructions,
+            "is_mix_and_match": bool(order.get("is_mix_and_match")),
+            "other_kitchen_count": other_kitchens,
+            "ready_at_time": order.get("ready_at_time") or "",
+            "arrival_window": order.get("arrival_window") or "",
+            "eta_label": order.get("eta_label") or "",
+            "max_prep_mins": max_prep,
+            "special_instructions": order.get("special_instructions") or "",
+            "payment_status": order.get("payment_status", "CAPTURED"),
+            "my_items": my_items,
+            "my_items_count": sum(int(i.get("quantity", 0)) for i in my_items),
+            "my_split": my_split,
+            "next_status": nxt,
+            "next_action_label": next_label_map.get(nxt, "") if nxt else "",
+        }
+
+    def get_vendor_live_feed(self, vendor_id: str) -> dict[str, Any]:
+        """Real-time snapshot consumed by the Vendor Portal continuous React hook (useVendorLiveFeed)."""
+        raw_vendor = self.db.vendors.find_one({"vendor_id": vendor_id})
+        if not raw_vendor:
+            raise ValueError(f"Vendor '{vendor_id}' not found.")
+        vendor = self._hydrate_vendor_auth_profile(raw_vendor)
+
+        raw_orders = [
+            strip_mongo_id(o)
+            for o in self.db.orders.find({"vendor_splits.vendor_id": vendor_id}).sort("created_at", -1)
+        ]
+        active_orders: list[dict[str, Any]] = []
+        recent_completed: list[dict[str, Any]] = []
+        for o in raw_orders:
+            if not o:
+                continue
+            enriched = self._enrich_vendor_order(o, vendor_id)
+            if o["status"] in ("DELIVERED", "PICKED_UP", "CANCELLED"):
+                if len(recent_completed) < 15:
+                    recent_completed.append(enriched)
+            else:
+                active_orders.append(enriched)
+
+        # Live Customer Cart Radar: alert vendor immediately as soon as a customer picks any of their items!
+        vendor_items_by_id = {
+            m["item_id"]: m for m in self.db.menu_items.find({"vendor_id": vendor_id})
+        }
+        users_by_id = {u["user_id"]: u for u in self.db.users.find()}
+        live_cart_interest: list[dict[str, Any]] = []
+        for cart_doc in self.db.carts.find().sort("updated_at", -1):
+            items_map = cart_doc.get("items") or {}
+            picked_for_me: list[dict[str, Any]] = []
+            est_gross = 0.0
+            for item_id, qty in items_map.items():
+                if int(qty) <= 0 or item_id not in vendor_items_by_id:
+                    continue
+                m = vendor_items_by_id[item_id]
+                line_tot = round2(float(m["effective_price"]) * int(qty))
+                est_gross = round2(est_gross + line_tot)
+                picked_for_me.append(
+                    {
+                        "item_id": item_id,
+                        "name": m["name"],
+                        "category": m["category"],
+                        "quantity": int(qty),
+                        "prep_mins": int(m["prep_mins"]),
+                        "line_total": line_tot,
+                    }
+                )
+            if picked_for_me:
+                u = users_by_id.get(cart_doc.get("user_id", ""))
+                first_name = (u["name"].split()[0] if u and u.get("name") else "Customer")
+                city = u.get("city", "Nearby") if u else "Nearby"
+                live_cart_interest.append(
+                    {
+                        "cart_id": cart_doc.get("user_id", "GUEST"),
+                        "shopper_label": f"{first_name} ({city})",
+                        "items": picked_for_me,
+                        "total_qty": sum(x["quantity"] for x in picked_for_me),
+                        "estimated_gross": est_gross,
+                        "updated_at": cart_doc.get("updated_at", utc_now_iso()),
+                    }
+                )
+
+        caterings = [
+            strip_mongo_id(c)
+            for c in self.db.catering_bookings.find({"vendor_id": vendor_id}).sort("created_at", -1)
+        ]
+
+        counts = {
+            "active_total": len(active_orders),
+            "new_accepted": sum(1 for o in active_orders if o["status"] == "ACCEPTED"),
+            "preparing": sum(1 for o in active_orders if o["status"] == "PREPARING"),
+            "ready_for_handoff": sum(1 for o in active_orders if o["status"] == "READY_FOR_PICKUP"),
+            "out_for_delivery": sum(1 for o in active_orders if o["status"] == "OUT_FOR_DELIVERY"),
+            "completed_total": sum(1 for o in raw_orders if o and o["status"] in ("DELIVERED", "PICKED_UP")),
+            "live_carts_count": len(live_cart_interest),
+            "live_carts_items_count": sum(c["total_qty"] for c in live_cart_interest),
+            "pending_catering": sum(1 for c in caterings if c and c["status"] in ("PRE_BOOKED", "CONFIRMED")),
+        }
+
+        latest_order = active_orders[0] if active_orders else (recent_completed[0] if recent_completed else None)
+        return {
+            "server_time": utc_now_iso(),
+            "vendor": vendor,
+            "counts": counts,
+            "latest_order_number": latest_order["order_number"] if latest_order else None,
+            "latest_order_at": latest_order["created_at"] if latest_order else None,
+            "active_orders": active_orders,
+            "recent_completed_orders": recent_completed,
+            "live_cart_interest": live_cart_interest,
+            "catering_bookings": caterings,
+        }
+
+    def get_vendor_billing_statement(self, vendor_id: str) -> dict[str, Any]:
+        """Complete vendor billing & payout ledger after CloudKitchen's agreed commission cut."""
+        raw_vendor = self.db.vendors.find_one({"vendor_id": vendor_id})
+        if not raw_vendor:
+            raise ValueError(f"Vendor '{vendor_id}' not found.")
+        vendor = self._hydrate_vendor_auth_profile(raw_vendor)
+
+        orders = [
+            strip_mongo_id(o)
+            for o in self.db.orders.find({"vendor_splits.vendor_id": vendor_id}).sort("created_at", -1)
+        ]
+        caterings = [
+            strip_mongo_id(c)
+            for c in self.db.catering_bookings.find({"vendor_id": vendor_id}).sort("created_at", -1)
+        ]
+        disputes = [
+            strip_mongo_id(d)
+            for d in self.db.disputes.find({"vendor_id": vendor_id, "status": "RESOLVED"})
+        ]
+
+        dispute_adj_by_order: dict[str, float] = defaultdict(float)
+        for d in disputes:
+            if d and float(d.get("refund_issued", 0.0)) > 0:
+                dispute_adj_by_order[d["order_id"]] = round2(
+                    dispute_adj_by_order[d["order_id"]] + float(d["refund_issued"]) * 0.5
+                )
+
+        line_items: list[dict[str, Any]] = []
+        gross_total = 0.0
+        platform_cut_total = 0.0
+        adjustments_total = 0.0
+        net_payout_total = 0.0
+        cleared_payout = 0.0
+        pending_payout = 0.0
+
+        for o in orders:
+            if not o:
+                continue
+            sp = next((s for s in o.get("vendor_splits", []) if s.get("vendor_id") == vendor_id), None)
+            if not sp:
+                continue
+            my_items = [i for i in o.get("items", []) if i.get("vendor_id") == vendor_id]
+            is_cancelled = o["status"] == "CANCELLED"
+            gross = 0.0 if is_cancelled else round2(float(sp["gross_food"]))
+            comm_pct = round2(float(sp.get("commission_pct", vendor["commission_pct"])))
+            cut = 0.0 if is_cancelled else round2(float(sp["platform_cut"]))
+            adj = 0.0 if is_cancelled else round2(min(gross - cut, dispute_adj_by_order.get(o["order_number"], 0.0)))
+            net = 0.0 if is_cancelled else round2(max(0.0, float(sp["vendor_payout"]) - adj))
+
+            if is_cancelled:
+                settlement_status = "CANCELLED"
+            elif o["status"] in ("DELIVERED", "PICKED_UP"):
+                settlement_status = "CLEARED"
+                cleared_payout = round2(cleared_payout + net)
+            else:
+                settlement_status = "PENDING"
+                pending_payout = round2(pending_payout + net)
+
+            gross_total = round2(gross_total + gross)
+            platform_cut_total = round2(platform_cut_total + cut)
+            adjustments_total = round2(adjustments_total + adj)
+            net_payout_total = round2(net_payout_total + net)
+
+            line_items.append(
+                {
+                    "ref_number": o["order_number"],
+                    "record_type": "ORDER",
+                    "date": o.get("created_at", ""),
+                    "customer_name": o.get("customer_name", ""),
+                    "fulfillment_mode": o.get("fulfillment_mode") or ("SELF_PICKUP" if o.get("delivery_partner_id") == "self_pickup" else "DELIVERY"),
+                    "fulfillment_label": o.get("delivery_partner_name", "CloudKitchen Fleet"),
+                    "items_summary": ", ".join(f"{i['quantity']}x {i['name']}" for i in my_items),
+                    "items_detail": my_items,
+                    "gross_amount": gross,
+                    "commission_pct": comm_pct,
+                    "platform_cut": cut,
+                    "adjustment": adj,
+                    "net_payout": net,
+                    "order_status": o["status"],
+                    "settlement_status": settlement_status,
+                    "payment_method": o.get("payment_method_label", "Card"),
+                }
+            )
+
+        for c in caterings:
+            if not c:
+                continue
+            is_cancelled = c["status"] == "CANCELLED"
+            gross = 0.0 if is_cancelled else round2(float(c.get("subtotal", 0.0)))
+            cut = 0.0 if is_cancelled else round2(float(c.get("platform_cut", 0.0)))
+            net = 0.0 if is_cancelled else round2(float(c.get("vendor_payout", 0.0)))
+            comm_pct = round2((cut / gross) * 100.0) if gross > 0 else float(vendor["commission_pct"])
+
+            if is_cancelled:
+                settlement_status = "CANCELLED"
+            elif c["status"] == "DELIVERED":
+                settlement_status = "CLEARED"
+                cleared_payout = round2(cleared_payout + net)
+            else:
+                settlement_status = "PENDING"
+                pending_payout = round2(pending_payout + net)
+
+            gross_total = round2(gross_total + gross)
+            platform_cut_total = round2(platform_cut_total + cut)
+            net_payout_total = round2(net_payout_total + net)
+
+            line_items.append(
+                {
+                    "ref_number": c["booking_number"],
+                    "record_type": "CATERING",
+                    "date": c.get("created_at", ""),
+                    "customer_name": c.get("customer_name", ""),
+                    "fulfillment_mode": "CATERING",
+                    "fulfillment_label": f"{c.get('service_style', 'Catering')} ({c.get('guest_count', 0)} guests)",
+                    "items_summary": f"{c.get('event_type', 'Event')} — " + ", ".join(c.get("selected_dishes", [])[:4]),
+                    "items_detail": [{"name": d, "quantity": 1, "unit_price": 0.0, "line_total": 0.0} for d in c.get("selected_dishes", [])],
+                    "gross_amount": gross,
+                    "commission_pct": comm_pct,
+                    "platform_cut": cut,
+                    "adjustment": 0.0,
+                    "net_payout": net,
+                    "order_status": c["status"],
+                    "settlement_status": settlement_status,
+                    "payment_method": f"Paid {c.get('pay_mode', 'DEPOSIT_30')}",
+                }
+            )
+
+        line_items.sort(key=lambda x: x["date"], reverse=True)
+        eff_pct = round2((platform_cut_total / gross_total) * 100.0) if gross_total > 0 else float(vendor["commission_pct"])
+
+        return {
+            "generated_at": utc_now_iso(),
+            "vendor": {
+                "vendor_id": vendor["vendor_id"],
+                "name": vendor["name"],
+                "owner_name": vendor["owner_name"],
+                "owner_email": vendor["owner_email"],
+                "commission_pct": vendor["commission_pct"],
+                "city": vendor["city"],
+                "region": vendor["region"],
+                "address": vendor["address"],
+            },
+            "summary": {
+                "total_transactions": len(line_items),
+                "orders_count": len(orders),
+                "catering_count": len(caterings),
+                "gross_food_sales": gross_total,
+                "platform_commission_total": platform_cut_total,
+                "effective_commission_pct": eff_pct,
+                "refund_adjustments_total": adjustments_total,
+                "net_vendor_payout": net_payout_total,
+                "cleared_payout_ready": cleared_payout,
+                "pending_in_flight_payout": pending_payout,
+                "payout_schedule": "Direct Deposit every Monday & Thursday (CAD)",
+            },
+            "line_items": line_items,
+        }
+
+    def export_vendor_billing_csv(self, vendor_id: str) -> str:
+        stmt = self.get_vendor_billing_statement(vendor_id)
+        buf = io.StringIO()
+        fields = [
+            "ref_number", "record_type", "date", "customer_name", "fulfillment_mode",
+            "fulfillment_label", "items_summary", "gross_amount", "commission_pct",
+            "platform_cut", "adjustment", "net_payout", "order_status", "settlement_status",
+        ]
+        writer = csv.DictWriter(buf, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        for row in stmt["line_items"]:
+            writer.writerow(row)
+        s = stmt["summary"]
+        writer.writerow(
+            {
+                "ref_number": "TOTAL",
+                "record_type": "SUMMARY",
+                "date": stmt["generated_at"],
+                "customer_name": stmt["vendor"]["name"],
+                "fulfillment_mode": "",
+                "fulfillment_label": s["payout_schedule"],
+                "items_summary": f"{s['orders_count']} orders + {s['catering_count']} catering",
+                "gross_amount": s["gross_food_sales"],
+                "commission_pct": s["effective_commission_pct"],
+                "platform_cut": s["platform_commission_total"],
+                "adjustment": s["refund_adjustments_total"],
+                "net_payout": s["net_vendor_payout"],
+                "order_status": f"Cleared: ${s['cleared_payout_ready']:.2f}",
+                "settlement_status": f"Pending: ${s['pending_in_flight_payout']:.2f}",
+            }
+        )
         return buf.getvalue()

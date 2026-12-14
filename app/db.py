@@ -9,6 +9,7 @@ import mongomock
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
+from app.auth import DEFAULT_DEMO_VENDOR_PASSWORD, hash_password
 from app.config import DEFAULT_PLATFORM_SETTINGS, MONGO_DB_NAME, MONGO_URI
 from app.media_library import resolve_dish_media
 
@@ -64,6 +65,8 @@ class MongoStore:
 
     def _init_indexes(self) -> None:
         self.db.vendors.create_index("vendor_id", unique=True)
+        self.db.vendors.create_index("owner_email")
+        self.db.vendor_sessions.create_index("token", unique=True)
         self.db.menu_items.create_index("item_id", unique=True)
         self.db.menu_items.create_index("vendor_id")
         self.db.users.create_index("user_id", unique=True)
@@ -107,6 +110,12 @@ class MongoStore:
                             "pickup_instructions": f"Present order # at {v['name']} pickup counter ({v['address']}).",
                         }
                     },
+                )
+            default_pw_hash = hash_password(DEFAULT_DEMO_VENDOR_PASSWORD)
+            for v in self.db.vendors.find({"password_hash": {"$exists": False}}):
+                self.db.vendors.update_one(
+                    {"_id": v["_id"]},
+                    {"$set": {"password_hash": default_pw_hash}},
                 )
             return
 
@@ -296,7 +305,9 @@ class MongoStore:
                 "updated_at": now,
             },
         ]
+        default_pw_hash = hash_password(DEFAULT_DEMO_VENDOR_PASSWORD)
         for v in vendors:
+            v["password_hash"] = default_pw_hash
             v["weekly_hours"] = default_weekly_hours(bool(v["is_24_7"]), v["schedule_hours"])
             v["pickup_instructions"] = f"Present order # at {v['name']} pickup window ({v['address']})."
         self.db.vendors.insert_many(vendors)

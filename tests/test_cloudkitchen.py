@@ -315,3 +315,90 @@ def test_vendor_working_hours_self_pickup_and_multidimensional_feedback(client: 
     assert fb.status_code == 201
     users_after = {u["user_id"]: u for u in client.get("/api/users").json()}
     assert users_after["USR-1003"]["loyalty_points"] == pts_before + 25
+
+
+def test_vendor_login_live_cart_radar_handoff_briefing_and_billing_statement(client: TestClient) -> None:
+    # 1. Separate /vendor/login page renders & password_hash never leaks
+    assert client.get("/vendor/login").status_code == 200
+    vendors_public = client.get("/api/vendors").json()
+    assert all("password_hash" not in v for v in vendors_public)
+
+    # 2. Protected vendor endpoints reject unauthenticated calls
+    assert client.get("/api/vendor/me/live-feed").status_code == 401
+    assert client.get("/api/vendor/me/billing").status_code == 401
+
+    # 3. Wrong password fails, valid login succeeds
+    bad = client.post("/api/vendor/auth/login", json={"email": "tariq@lahoribbq.ca", "password": "wrong"})
+    assert bad.status_code == 401
+
+    login = client.post("/api/vendor/auth/login", json={"email": "tariq@lahoribbq.ca", "password": "Kitchen@123"})
+    assert login.status_code == 200
+    sess = login.json()
+    token = sess["token"]
+    assert sess["vendor"]["vendor_id"] == "VND-LAHORI-BBQ"
+    assert "password_hash" not in sess["vendor"]
+    hdrs = {"Authorization": f"Bearer {token}"}
+
+    # 4. Customer picks item from Lahori BBQ into cart -> instantly visible in vendor live_cart_interest!
+    client.put("/api/cart?lat=43.6532&lng=-79.3832", json={"user_id": "USR-1002", "menu_item_id": "ITM-001", "quantity": 2})
+    feed_cart = client.get("/api/vendor/me/live-feed", headers=hdrs).json()
+    assert feed_cart["counts"]["live_carts_count"] >= 1
+    assert any(
+        any(i["item_id"] == "ITM-001" and i["quantity"] == 2 for i in c["items"])
+        for c in feed_cart["live_cart_interest"]
+    )
+
+    # 5. Customer checks out choosing Uber Eats -> vendor immediately sees order + advance courier handoff briefing
+    chk = client.post(
+        "/api/checkout",
+        json={
+            "user_id": "USR-1002",
+            "customer_name": "David Tremblay",
+            "customer_email": "david.tremblay@example.ca",
+            "delivery_address": "100 King St W, Toronto, ON",
+            "city": "Toronto",
+            "region": "ON",
+            "customer_lat": 43.6532,
+            "customer_lng": -79.3832,
+            "fulfillment_mode": "DELIVERY",
+            "delivery_partner_id": "uber_eats",
+            "tip_amount": 4.00,
+        },
+    )
+    assert chk.status_code == 201
+    ord_num = chk.json()["order_number"]
+
+    feed_order = client.get("/api/vendor/me/live-feed", headers=hdrs).json()
+    ticket = next((o for o in feed_order["active_orders"] if o["order_number"] == ord_num), None)
+    assert ticket is not None
+    assert "Uber Eats" in ticket["handoff_recipient"]
+    assert ticket["handoff_pin"].startswith("PIN-")
+    assert ticket["my_split"]["vendor_payout"] > 0
+    assert ticket["my_split"]["platform_cut"] > 0
+    assert ticket["next_status"] == "PREPARING"
+
+    # 6. Vendor advances order to DELIVERED via authenticated endpoint
+    for st in ("PREPARING", "READY_FOR_PICKUP", "OUT_FOR_DELIVERY", "DELIVERED"):
+        upd = client.post(f"/api/vendor/me/orders/{ord_num}/status", headers=hdrs, json={"status": st})
+        assert upd.status_code == 200
+        assert upd.json()["status"] == st
+
+    # 7. Complete Billing & Payout Statement after CloudKitchen's cut + CSV download
+    bill = client.get("/api/vendor/me/billing", headers=hdrs).json()
+    s = bill["summary"]
+    assert s["gross_food_sales"] > 0
+    assert s["platform_commission_total"] > 0
+    assert round(s["gross_food_sales"] - s["platform_commission_total"] - s["refund_adjustments_total"], 2) == s["net_vendor_payout"]
+    row = next((r for r in bill["line_items"] if r["ref_number"] == ord_num), None)
+    assert row is not None
+    assert row["settlement_status"] == "CLEARED"
+    assert row["net_payout"] == ticket["my_split"]["vendor_payout"]
+
+    csv_resp = client.get("/api/vendor/me/billing.csv", headers=hdrs)
+    assert csv_resp.status_code == 200
+    assert ord_num in csv_resp.text
+    assert "TOTAL,SUMMARY" in csv_resp.text
+
+    # 8. Logout invalidates token
+    assert client.post("/api/vendor/auth/logout", headers=hdrs).status_code == 200
+    assert client.get("/api/vendor/auth/me", headers=hdrs).status_code == 401

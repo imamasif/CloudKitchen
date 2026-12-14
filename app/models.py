@@ -10,6 +10,7 @@ class VendorCreateRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=140)
     owner_name: str = Field(..., min_length=2, max_length=120)
     owner_email: str = Field(..., min_length=5, max_length=160)
+    password: str = Field("Kitchen@123", min_length=6, max_length=128)
     phone: str = Field("", max_length=40)
     business_type: str = Field("Home Kitchen / Private Chef", max_length=80)
     cuisine_specialties: list[str] = Field(default_factory=list)
@@ -173,3 +174,25 @@ class DisputeResolveRequest(BaseModel):
     resolution: Literal["FULL_REFUND", "PARTIAL_REFUND_50", "LOYALTY_VOUCHER", "REPLACEMENT_DISPATCHED", "REJECTED"]
     admin_note: str = ""
     learning_lesson: str = ""
+
+
+class VendorLoginRequest(BaseModel):
+    email: str = Field(..., min_length=4, max_length=160)
+    password: str = Field(..., min_length=4, max_length=128)
+
+
+class VendorMenuItemCreateRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=160)
+    category: str = Field(..., min_length=2, max_length=80)
+    description: str = ""
+    price: float = Field(..., gt=0)
+    discount_pct: float = Field(0.0, ge=0.0, le=60.0)
+    prep_mins: int = Field(20, ge=5, le=180)
+    image_url: str = ""
+    video_url: str = ""
+    dietary_tags: list[str] = Field(default_factory=list)
+    is_frozen_uncooked: bool = False
+    is_catering_available: bool = False
+    is_24_7: bool = False
+    serving_size: str = "1 serving"
+    available: bool = True

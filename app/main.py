@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -34,6 +34,8 @@ from app.models import (
     UserProfileCreateRequest,
     VendorCreateRequest,
     VendorGovernanceRequest,
+    VendorLoginRequest,
+    VendorMenuItemCreateRequest,
 )
 from app.services import CloudKitchenService, strip_mongo_id
 
@@ -59,6 +61,10 @@ def create_app(*, use_mock_db: bool = False, db_name: str | None = None) -> Fast
     @app.get("/", response_class=HTMLResponse)
     def customer_portal(request: Request) -> HTMLResponse:
         return templates.TemplateResponse(request, "customer.html", {"app_version": APP_VERSION})
+
+    @app.get("/vendor/login", response_class=HTMLResponse)
+    def vendor_login_page(request: Request) -> HTMLResponse:
+        return templates.TemplateResponse(request, "vendor_login.html", {"app_version": APP_VERSION})
 
     @app.get("/vendor", response_class=HTMLResponse)
     def vendor_portal(request: Request) -> HTMLResponse:
@@ -116,7 +122,10 @@ def create_app(*, use_mock_db: bool = False, db_name: str | None = None) -> Fast
 
     @app.post("/api/vendors", status_code=201)
     def register_vendor(payload: VendorCreateRequest) -> dict[str, Any]:
-        return svc.register_vendor(payload.model_dump())
+        try:
+            return svc.register_vendor(payload.model_dump())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.patch("/api/admin/vendors/{vendor_id}/governance")
     def govern_vendor(vendor_id: str, payload: VendorGovernanceRequest) -> dict[str, Any]:
@@ -288,6 +297,135 @@ def create_app(*, use_mock_db: bool = False, db_name: str | None = None) -> Fast
             media_type="text/csv",
             headers={"Content-Disposition": 'attachment; filename="cloudkitchen-full-ledger.csv"'},
         )
+
+    # ==================== VENDOR AUTH, CONTINUOUS LIVE REACT HOOK & BILLING ====================
+
+    def _extract_vendor_token(request: Request) -> str | None:
+        auth_hdr = request.headers.get("Authorization", "")
+        if auth_hdr.lower().startswith("bearer "):
+            return auth_hdr[7:].strip()
+        return request.cookies.get("ck_vendor_token")
+
+    def _require_vendor(request: Request) -> dict[str, Any]:
+        token = _extract_vendor_token(request)
+        vendor = svc.get_vendor_by_token(token)
+        if not vendor:
+            raise HTTPException(status_code=401, detail="Vendor authentication required. Please sign in at /vendor/login.")
+        return vendor
+
+    @app.get("/api/vendor/auth/demo-accounts")
+    def vendor_demo_accounts() -> list[dict[str, Any]]:
+        return svc.list_demo_vendor_accounts()
+
+    @app.post("/api/vendor/auth/login")
+    def vendor_login(payload: VendorLoginRequest, response: Response) -> dict[str, Any]:
+        try:
+            sess = svc.vendor_login(payload.email, payload.password)
+        except ValueError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+        response.set_cookie(
+            key="ck_vendor_token",
+            value=sess["token"],
+            httponly=True,
+            samesite="lax",
+            max_age=7 * 86400,
+        )
+        return sess
+
+    @app.post("/api/vendor/auth/register", status_code=201)
+    def vendor_register_and_login(payload: VendorCreateRequest, response: Response) -> dict[str, Any]:
+        try:
+            created = svc.register_vendor(payload.model_dump())
+            sess = svc.create_vendor_session(created["vendor_id"])
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        response.set_cookie(
+            key="ck_vendor_token",
+            value=sess["token"],
+            httponly=True,
+            samesite="lax",
+            max_age=7 * 86400,
+        )
+        return sess
+
+    @app.post("/api/vendor/auth/logout")
+    def vendor_logout(request: Request, response: Response) -> dict[str, str]:
+        svc.vendor_logout(_extract_vendor_token(request))
+        response.delete_cookie("ck_vendor_token")
+        return {"status": "signed_out"}
+
+    @app.get("/api/vendor/auth/me")
+    def vendor_auth_me(request: Request) -> dict[str, Any]:
+        return {"vendor": _require_vendor(request)}
+
+    @app.get("/api/vendor/me/live-feed")
+    def vendor_live_feed(request: Request) -> dict[str, Any]:
+        vendor = _require_vendor(request)
+        return svc.get_vendor_live_feed(vendor["vendor_id"])
+
+    @app.post("/api/vendor/me/orders/{order_number}/status")
+    def vendor_advance_my_order(order_number: str, payload: OrderStatusAdvanceRequest, request: Request) -> dict[str, Any]:
+        vendor = _require_vendor(request)
+        order = store.db.orders.find_one({"order_number": order_number, "vendor_splits.vendor_id": vendor["vendor_id"]})
+        if not order:
+            raise HTTPException(status_code=404, detail="Order not found for your kitchen.")
+        try:
+            return svc.advance_order_status(order_number, payload.status, actor=vendor["name"], note=payload.note)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/api/vendor/me/billing")
+    def vendor_my_billing(request: Request) -> dict[str, Any]:
+        vendor = _require_vendor(request)
+        return svc.get_vendor_billing_statement(vendor["vendor_id"])
+
+    @app.get("/api/vendor/me/billing.csv", response_class=PlainTextResponse)
+    def vendor_my_billing_csv(request: Request) -> PlainTextResponse:
+        vendor = _require_vendor(request)
+        safe_id = vendor["vendor_id"].lower()
+        return PlainTextResponse(
+            content=svc.export_vendor_billing_csv(vendor["vendor_id"]),
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="cloudkitchen-statement-{safe_id}.csv"'},
+        )
+
+    @app.get("/api/vendor/me/menu")
+    def vendor_my_menu(request: Request) -> list[dict[str, Any]]:
+        vendor = _require_vendor(request)
+        return svc.list_menu_items(vendor_id=vendor["vendor_id"], include_unavailable=True)
+
+    @app.post("/api/vendor/me/menu", status_code=201)
+    def vendor_add_my_dish(payload: VendorMenuItemCreateRequest, request: Request) -> dict[str, Any]:
+        vendor = _require_vendor(request)
+        data = payload.model_dump()
+        data["vendor_id"] = vendor["vendor_id"]
+        try:
+            return svc.add_menu_item(data)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.patch("/api/vendor/me/menu/{item_id}")
+    def vendor_patch_my_dish(item_id: str, payload: MenuItemUpdateRequest, request: Request) -> dict[str, Any]:
+        vendor = _require_vendor(request)
+        existing = store.db.menu_items.find_one({"item_id": item_id, "vendor_id": vendor["vendor_id"]})
+        if not existing:
+            raise HTTPException(status_code=404, detail="Dish not found in your kitchen menu.")
+        return svc.update_menu_item(item_id, payload.model_dump(exclude_none=True))
+
+    @app.patch("/api/vendor/me/catering/{booking_number}")
+    def vendor_patch_my_catering(booking_number: str, payload: CateringActionRequest, request: Request) -> dict[str, Any]:
+        vendor = _require_vendor(request)
+        existing = store.db.catering_bookings.find_one({"booking_number": booking_number, "vendor_id": vendor["vendor_id"]})
+        if not existing:
+            raise HTTPException(status_code=404, detail="Catering booking not found for your kitchen.")
+        return svc.update_catering_status(booking_number, payload.status, payload.note)
+
+    @app.get("/api/vendor/me/reviews")
+    def vendor_my_reviews(request: Request) -> dict[str, Any]:
+        vendor = _require_vendor(request)
+        reviews = [strip_mongo_id(r) for r in store.db.reviews.find({"vendor_id": vendor["vendor_id"]}).sort("created_at", -1)]
+        insights = [strip_mongo_id(i) for i in store.db.learning_insights.find().sort("created_at", -1).limit(12)]
+        return {"reviews": reviews, "learning_insights": insights}
 
     return app
 

@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="white">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CloudKitchen Partner Studio — Vendor Sign In &amp; Kitchen Registration</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/common.css" />
+</head>
+<body class="vp-auth-page">
+  <header class="ck-appshell-header" role="banner">
+    <div class="ck-header-bar">
+      <div class="ck-header-left">
+        <a href="/vendor/login" class="brand-link">
+          <div class="brand-mark">👨‍🍳</div>
+          <div>
+            <strong>CloudKitchen Partner Studio</strong>
+            <span>Kitchen Login · Live Orders · Billing &amp; Payouts</span>
+          </div>
+        </a>
+      </div>
+      <div class="ck-header-right">
+        <a href="/" class="btn btn-outline btn-sm">🌐 Customer Food Website</a>
+        <div class="m-segmented" role="group" aria-label="Theme">
+          <button type="button" class="seg-btn active" data-theme-choice="white" title="Light Mode">☀️</button>
+          <button type="button" class="seg-btn" data-theme-choice="night" title="Night Mode">🌙</button>
+          <button type="button" class="seg-btn" data-theme-choice="black" title="Pure Black">⚫</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="vp-auth-shell">
+    <!-- Left Editorial Partner Value Card -->
+    <section class="vp-auth-hero">
+      <span class="badge" style="align-self:flex-start;background:rgba(255,255,255,0.16);color:#ffffff;border:1px solid rgba(255,255,255,0.28);">
+        CLOUDKITCHEN PARTNER OS · REAL-TIME SYNC
+      </span>
+      <h1>Sell More Dishes. Get Alerted Instantly. Know Every Handoff &amp; Payout.</h1>
+      <p>Sign in to your private Kitchen Portal to receive continuous real-time order alerts, see customers picking your items live, prepare exact courier or self-pickup handoffs, and download crystal-clear payout statements after platform commission.</p>
+
+      <div class="vp-feature-list">
+        <div class="vp-feature-item">
+          <span style="font-size:1.25rem;">🔔</span>
+          <div>
+            <strong>Continuous Live React Order &amp; Cart Radar</strong>
+            <span>Automatic 3-second live sync alerts you with a chime the moment an order lands — plus early heads-up when shoppers add your dishes to cart.</span>
+          </div>
+        </div>
+        <div class="vp-feature-item">
+          <span style="font-size:1.25rem;">🛵</span>
+          <div>
+            <strong>Know Beforehand Who Gets Every Order</strong>
+            <span>Every prep ticket clearly states SkipTheDishes, Uber Eats, DoorDash, 24/7 Fleet, or Customer Self-Pickup with pickup PIN &amp; promised ready time.</span>
+          </div>
+        </div>
+        <div class="vp-feature-item">
+          <span style="font-size:1.25rem;">💳</span>
+          <div>
+            <strong>Complete Billing &amp; Net Payout Statements</strong>
+            <span>Transparent order-by-order breakdown of Gross Food Sales, CloudKitchen Commission Cut, Adjustments, and Net Kitchen Payout with CSV &amp; invoice export.</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="alreadySignedInBox" class="hidden" style="margin-top:8px;padding:12px 14px;border-radius:12px;background:rgba(16,185,129,0.25);border:1px solid rgba(16,185,129,0.6);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+        <span id="alreadySignedInText" style="font-size:0.84rem;font-weight:700;">Signed in</span>
+        <a href="/vendor" class="btn btn-emerald btn-sm">Open My Live Kitchen Portal →</a>
+      </div>
+    </section>
+
+    <!-- Right Mantine v7 Auth Card -->
+    <section class="m-v7-card">
+      <div class="m-fulfillment-switch" id="authModeSwitch" style="margin-bottom:20px;">
+        <button type="button" class="active" data-mode="login">🔐 Partner Sign In</button>
+        <button type="button" data-mode="register">➕ Register New Kitchen</button>
+      </div>
+
+      <div id="authErrorBox" class="hidden" style="margin-bottom:16px;padding:11px 14px;border-radius:11px;background:var(--rose-bg);border:1px solid var(--rose);color:var(--rose);font-size:0.84rem;font-weight:600;"></div>
+
+      <!-- SIGN IN PANEL -->
+      <div id="panelLogin">
+        <div style="margin-bottom:16px;">
+          <h2 style="font-size:1.25rem;font-weight:800;">Sign In to Your Kitchen Portal</h2>
+          <p class="muted">Enter your registered business email and password to open your live order &amp; billing dashboard.</p>
+        </div>
+
+        <form id="vendorLoginForm" style="display:flex;flex-direction:column;gap:14px;">
+          <div class="m-field-v7">
+            <label for="loginEmail">Business Email <span class="m-req">*</span></label>
+            <div class="m-input-box has-left">
+              <span class="m-icon-left"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg></span>
+              <input type="email" id="loginEmail" placeholder="tariq@lahoribbq.ca" required autocomplete="email" />
+            </div>
+          </div>
+
+          <div class="m-field-v7">
+            <label for="loginPassword">Password <span class="m-req">*</span></label>
+            <div class="m-input-box has-left">
+              <span class="m-icon-left"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+              <input type="password" id="loginPassword" placeholder="Enter your password" required autocomplete="current-password" />
+            </div>
+          </div>
+
+          <button type="submit" id="btnSignIn" class="m-btn-teal-grad">
+            <span>🔐 Sign In &amp; Open Live Kitchen Portal</span>
+          </button>
+        </form>
+
+        <hr class="m-v7-divider" style="margin:22px 0 16px;" />
+
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:0.83rem;">⚡ Quick Demo Kitchen Login (1-Click)</strong>
+            <span class="badge badge-subtle mono">Demo Password: Kitchen@123</span>
+          </div>
+          <p class="muted-xs" style="margin-top:3px;">Click any registered partner kitchen below to sign in instantly and test live orders &amp; billing.</p>
+          <div id="demoKitchensGrid" class="vp-demo-grid"></div>
+        </div>
+      </div>
+
+      <!-- REGISTER NEW KITCHEN PANEL -->
+      <div id="panelRegister" class="hidden">
+        <div style="margin-bottom:14px;">
+          <h2 style="font-size:1.22rem;font-weight:800;">Register Your Kitchen or Food Business</h2>
+          <p class="muted">Create your private vendor login and go live across Canada &amp; USA instantly.</p>
+        </div>
+
+        <form id="vendorRegisterForm" style="display:flex;flex-direction:column;gap:16px;">
+          <div class="form-grid">
+            <div class="m-field-v7">
+              <label for="regName">Kitchen / Business Name <span class="m-req">*</span></label>
+              <div class="m-input-box"><input type="text" id="regName" placeholder="e.g. Karachi Biryani House" required /></div>
+            </div>
+            <div class="m-field-v7">
+              <label for="regType">Business Type <span class="m-req">*</span></label>
+              <div class="m-input-box"><select id="regType" required></select></div>
+            </div>
+            <div class="m-field-v7">
+              <label for="regOwner">Owner / Chef Name <span class="m-req">*</span></label>
+              <div class="m-input-box"><input type="text" id="regOwner" placeholder="Full name" required /></div>
+            </div>
+            <div class="m-field-v7">
+              <label for="regPhone">Phone Number <span class="m-req">*</span></label>
+              <div class="m-input-box"><input type="text" id="regPhone" placeholder="416-555-0199" required /></div>
+            </div>
+            <div class="m-field-v7">
+              <label for="regEmail">Login Business Email <span class="m-req">*</span></label>
+              <div class="m-input-box"><input type="email" id="regEmail" placeholder="chef@yourkitchen.ca" required /></div>
+            </div>
+            <div class="m-field-v7">
+              <label for="regPassword">Create Portal Password <span class="m-req">*</span></label>
+              <div class="m-input-box"><input type="password" id="regPassword" minlength="6" placeholder="Min 6 characters" required /></div>
+            </div>
+            <div class="m-field-v7 full-span">
+              <label for="regAddr">Kitchen Street Address <span class="m-req">*</span></label>
+              <div class="m-input-box"><input type="text" id="regAddr" value="410 Dundas St W, Toronto, ON" required /></div>
+            </div>
+            <div class="m-field-v7">
+              <label for="regCity">City</label>
+              <div class="m-input-box"><input type="text" id="regCity" value="Toronto" required /></div>
+            </div>
+            <div class="m-field-v7">
+              <label for="regRegion">Province / State</label>
+              <div class="m-input-box"><select id="regRegion"></select></div>
+            </div>
+            <div class="m-field-v7">
+              <label for="regWeekdayHrs">Weekday Hours (Mon–Fri)</label>
+              <div class="m-input-box"><input type="text" id="regWeekdayHrs" value="09:00 AM - 11:00 PM" required /></div>
+            </div>
+            <div class="m-field-v7">
+              <label for="regWeekendHrs">Weekend Hours (Sat–Sun)</label>
+              <div class="m-input-box"><input type="text" id="regWeekendHrs" value="10:00 AM - 11:30 PM" required /></div>
+            </div>
+            <div class="m-field-v7">
+              <label for="regLat">Google Latitude</label>
+              <div class="m-input-box"><input type="number" id="regLat" step="0.0001" value="43.6540" required /></div>
+            </div>
+            <div class="m-field-v7">
+              <label for="regLng">Google Longitude</label>
+              <div class="m-input-box"><input type="number" id="regLng" step="0.0001" value="-79.3945" required /></div>
+            </div>
+            <div class="m-field-v7">
+              <label for="regComm">Agreed Platform Cut (%)</label>
+              <div class="m-input-box"><input type="number" id="regComm" step="0.5" min="5" max="35" value="14" required /></div>
+            </div>
+            <div class="m-field-v7">
+              <label for="regPickupNotes">Self-Pickup Counter Note</label>
+              <div class="m-input-box"><input type="text" id="regPickupNotes" value="Show order # at front counter" /></div>
+            </div>
+          </div>
+
+          <input type="checkbox" id="reg247" checked class="hidden" />
+          <input type="checkbox" id="regCatering" checked class="hidden" />
+          <input type="checkbox" id="regFrozen" checked class="hidden" />
+          <div class="m-cap-grid">
+            <div class="m-switch-card active" data-switch-target="reg247" role="switch" aria-checked="true" tabindex="0">
+              <div><div class="m-switch-title">24/7 Operations</div><div class="m-switch-desc">Late-night fleet</div></div>
+              <div class="m-switch-track"><span class="m-switch-thumb"></span></div>
+            </div>
+            <div class="m-switch-card active" data-switch-target="regCatering" role="switch" aria-checked="true" tabindex="0">
+              <div><div class="m-switch-title">Catering</div><div class="m-switch-desc">Event pre-books</div></div>
+              <div class="m-switch-track"><span class="m-switch-thumb"></span></div>
+            </div>
+            <div class="m-switch-card active" data-switch-target="regFrozen" role="switch" aria-checked="true" tabindex="0">
+              <div><div class="m-switch-title">Frozen Bulk</div><div class="m-switch-desc">Uncooked packs</div></div>
+              <div class="m-switch-track"><span class="m-switch-thumb"></span></div>
+            </div>
+          </div>
+
+          <button type="submit" id="btnRegisterGo" class="m-btn-teal-grad">
+            <span>🚀 Create Kitchen Account &amp; Sign In</span>
+          </button>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/vendor_login.js"></script>
+</body>
+</html>

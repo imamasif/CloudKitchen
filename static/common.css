@@ -1612,3 +1612,269 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); outlin
   .ck-hero-editorial { padding: 20px 18px; min-height: 175px; }
   .ck-footer-inner { grid-template-columns: 1fr; }
 }
+
+
+/* ==================== VENDOR LOGIN, CONTINUOUS LIVE RADAR, HANDOFF CARDS & BILLING ==================== */
+.vp-auth-page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+.vp-auth-shell {
+  flex: 1;
+  max-width: 1180px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 28px 20px 44px;
+  display: grid;
+  grid-template-columns: minmax(300px, 0.95fr) minmax(360px, 1.15fr);
+  gap: 24px;
+  align-items: start;
+}
+.vp-auth-hero {
+  border-radius: 22px;
+  padding: 32px 28px;
+  color: #ffffff;
+  background: linear-gradient(145deg, #0f172a 0%, #134e4a 52%, #0d9488 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.vp-auth-hero h1 { font-size: clamp(1.5rem, 2.5vw, 2.05rem); line-height: 1.15; letter-spacing: -0.02em; }
+.vp-auth-hero p { color: rgba(255, 255, 255, 0.86); font-size: 0.9rem; line-height: 1.55; }
+.vp-feature-list { display: flex; flex-direction: column; gap: 11px; margin-top: 6px; }
+.vp-feature-item {
+  display: flex;
+  gap: 11px;
+  align-items: flex-start;
+  padding: 11px 13px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.vp-feature-item strong { display: block; font-size: 0.86rem; color: #ffffff; }
+.vp-feature-item span { display: block; font-size: 0.76rem; color: rgba(255, 255, 255, 0.78); margin-top: 2px; }
+
+.vp-demo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.vp-demo-chip {
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.14s ease, transform 0.14s ease, background 0.14s ease;
+}
+.vp-demo-chip:hover {
+  border-color: #0d9488;
+  background: rgba(13, 148, 136, 0.08);
+  transform: translateY(-1px);
+}
+.vp-demo-chip strong { display: block; font-size: 0.81rem; line-height: 1.25; }
+.vp-demo-chip span { display: block; font-size: 0.72rem; color: var(--text-muted); margin-top: 2px; }
+
+/* Live Continuous React Hook Indicator */
+.vp-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: var(--emerald-bg);
+  color: var(--emerald);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+.vp-live-pill.paused {
+  background: var(--amber-bg);
+  color: var(--amber);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+.vp-pulse-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--emerald);
+  box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.65);
+  animation: vpPulse 1.8s infinite;
+}
+.vp-live-pill.paused .vp-pulse-dot {
+  background: var(--amber);
+  animation: none;
+}
+@keyframes vpPulse {
+  0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.65); }
+  70% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+}
+
+/* New Incoming Order Flash Banner */
+.vp-alert-banner {
+  border-radius: 16px;
+  padding: 15px 18px;
+  margin-bottom: 18px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(13, 148, 136, 0.14));
+  border: 2px solid var(--emerald);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  animation: vpFlashIn 0.35s ease;
+}
+@keyframes vpFlashIn {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Live Customer Cart Radar (Items being picked right now!) */
+.vp-cart-radar {
+  border-radius: 16px;
+  padding: 14px 16px;
+  margin-bottom: 18px;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.12), rgba(249, 115, 22, 0.08));
+  border: 1.5px dashed rgba(245, 158, 11, 0.55);
+}
+.vp-cart-radar-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.vp-cart-chip {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 11px 13px;
+}
+
+/* Active Kitchen Prep & Handoff Order Tickets */
+.vp-ticket-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 16px;
+}
+.vp-ticket-card {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 18px;
+  padding: 16px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.vp-ticket-card.status-ACCEPTED {
+  border-color: #f97316;
+  box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.12);
+}
+.vp-ticket-card.status-PREPARING {
+  border-color: #0ea5e9;
+}
+.vp-ticket-card.status-READY_FOR_PICKUP {
+  border-color: #10b981;
+}
+
+.vp-handoff-box {
+  border-radius: 12px;
+  padding: 11px 13px;
+  border: 1.5px solid var(--border);
+}
+.vp-handoff-box.delivery {
+  background: rgba(59, 130, 246, 0.09);
+  border-color: rgba(59, 130, 246, 0.42);
+}
+.vp-handoff-box.pickup {
+  background: rgba(16, 185, 129, 0.1);
+  border-color: rgba(16, 185, 129, 0.45);
+}
+.vp-pin-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 7px;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.76rem;
+  font-weight: 800;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.vp-ticket-items {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.vp-ticket-item-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.85rem;
+}
+.vp-qty-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--primary);
+  color: #ffffff;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 0 6px;
+}
+
+.vp-payout-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-size: 0.76rem;
+}
+.vp-payout-strip strong { display: block; font-size: 0.9rem; margin-top: 2px; }
+
+.vp-note-alert {
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--amber-bg);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
+/* Billing Statement & Printable Invoice */
+.vp-invoice-box {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (max-width: 960px) {
+  .vp-auth-shell { grid-template-columns: 1fr; }
+  .vp-ticket-grid { grid-template-columns: 1fr; }
+}
