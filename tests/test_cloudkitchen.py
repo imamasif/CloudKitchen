@@ -55,6 +55,22 @@ def test_all_three_portals_render_ok(client: TestClient) -> None:
         assert r.status_code == 200
         assert "CloudKitchen" in r.text
 
+    # Customer website layout: clean header/footer, left menu, top-right cart, no user dropdown clutter
+    home = client.get("/").text
+    assert 'id="leftSidebarNav"' in home
+    assert 'id="btnOpenCart"' in home
+    assert "Pre-Book Catering" in home
+    assert "Open 24/7" in home
+    assert "Frozen Uncooked" in home
+    assert "Catering Ready" in home
+    assert "My Orders" in home
+    assert "Feedback &amp; Reviews" in home
+    assert "activeUserSelect" not in home
+    assert "Zainab Malik" not in home
+    header_html = home.split("</header>")[0]
+    assert 'href="/vendor"' not in header_html
+    assert 'href="/admin"' not in header_html
+
 
 def test_vendor_registration_builtin_photo_and_admin_revocation(client: TestClient) -> None:
     v_res = client.post(

@@ -1285,3 +1285,330 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); outlin
   .m-v7-card { padding: 16px; }
   .m-cap-grid { grid-template-columns: 1fr; }
 }
+
+
+/* ==================== MANTINE APPSHELL CUSTOMER STOREFRONT (CLEAN LEFT SIDEBAR + WEBSITE HEADER + FOOTER) ==================== */
+.ck-appshell-header {
+  position: sticky;
+  top: 0;
+  z-index: 500;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+.ck-header-bar {
+  max-width: 1560px;
+  margin: 0 auto;
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.ck-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.ck-burger-btn {
+  display: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-size: 1.15rem;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+}
+
+.ck-header-center {
+  flex: 1;
+  max-width: 640px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ck-loc-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+.ck-loc-pill:hover { border-color: var(--primary); }
+
+.ck-search-wrap {
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.ck-search-wrap input {
+  width: 100%;
+  height: 40px;
+  border-radius: 999px;
+  padding: 0 16px 0 38px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-size: 0.86rem;
+}
+.ck-search-wrap input:focus {
+  background: var(--surface);
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-light);
+}
+
+.ck-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.ck-cart-top-btn {
+  height: 40px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0d9488, #059669);
+  color: #fff;
+  font-size: 0.85rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(13, 148, 136, 0.25);
+  transition: transform 0.12s ease, filter 0.15s ease;
+}
+.ck-cart-top-btn:hover { transform: translateY(-1px); filter: brightness(1.06); }
+.ck-cart-pill-count {
+  background: rgba(255, 255, 255, 0.24);
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.78rem;
+}
+
+/* Mantine AppShell Body: Left Sidebar + Main Workspace */
+.ck-appshell-body {
+  max-width: 1560px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  min-height: calc(100vh - 65px);
+}
+
+.ck-left-nav {
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  padding: 18px 12px;
+  position: sticky;
+  top: 65px;
+  height: calc(100vh - 65px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.ck-nav-group-label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  padding: 0 10px;
+  margin-bottom: 6px;
+}
+
+.ck-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ck-nav-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.14s ease;
+}
+.ck-nav-item:hover { background: var(--surface-subtle); color: var(--text); }
+.ck-nav-item.active {
+  background: var(--primary-light);
+  color: var(--primary);
+  border-color: rgba(249, 115, 22, 0.25);
+  font-weight: 700;
+}
+.ck-nav-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+
+.ck-nav-sub {
+  margin-left: 10px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ck-main-canvas {
+  padding: 20px 24px 48px;
+  min-width: 0;
+}
+
+/* Eye-Catching Editorial Food Hero Banner */
+.ck-hero-editorial {
+  position: relative;
+  border-radius: 20px;
+  overflow: hidden;
+  margin-bottom: 22px;
+  min-height: 210px;
+  display: flex;
+  align-items: center;
+  padding: 28px 32px;
+  background:
+    linear-gradient(95deg, rgba(15, 23, 42, 0.9) 0%, rgba(15, 23, 42, 0.72) 55%, rgba(15, 23, 42, 0.35) 100%),
+    url("https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=1400&q=85") center / cover no-repeat;
+  color: #fff;
+  box-shadow: var(--shadow-md);
+}
+.ck-hero-editorial h1 {
+  font-size: clamp(1.35rem, 2.6vw, 2.05rem);
+  font-weight: 800;
+  line-height: 1.2;
+  max-width: 620px;
+  margin: 8px 0;
+}
+.ck-hero-editorial p {
+  color: rgba(241, 245, 249, 0.88);
+  font-size: 0.92rem;
+  max-width: 560px;
+}
+
+/* Course-by-Course Order Category Section Card */
+.course-section-card {
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  padding: 11px 13px;
+  margin-bottom: 9px;
+}
+.course-section-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.76rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--primary);
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px dashed var(--border-strong);
+}
+
+/* Clean Website Footer */
+.ck-footer {
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  margin-top: 36px;
+  padding: 36px 24px 28px;
+}
+.ck-footer-inner {
+  max-width: 1560px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr 1fr;
+  gap: 24px;
+}
+.ck-footer h4 { font-size: 0.82rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 10px; color: var(--text); }
+.ck-footer ul { list-style: none; display: flex; flex-direction: column; gap: 7px; }
+.ck-footer a, .ck-footer button.footer-link {
+  color: var(--text-muted);
+  text-decoration: none;
+  font-size: 0.83rem;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.ck-footer a:hover, .ck-footer button.footer-link:hover { color: var(--primary); }
+.ck-footer-bottom {
+  max-width: 1560px;
+  margin: 24px auto 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+/* Responsive Drawer Behavior for Left Menu on Mobile & Tablet */
+.ck-nav-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.55);
+  z-index: 600;
+}
+.ck-nav-backdrop.open { display: block; }
+
+@media (max-width: 1080px) {
+  .ck-appshell-body { grid-template-columns: 1fr; }
+  .ck-burger-btn { display: inline-flex; }
+  .ck-left-nav {
+    position: fixed;
+    top: 0;
+    left: -290px;
+    width: 276px;
+    height: 100dvh;
+    z-index: 700;
+    transition: left 0.22s ease;
+    box-shadow: var(--shadow-lg);
+  }
+  .ck-left-nav.open { left: 0; }
+  .ck-footer-inner { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (max-width: 720px) {
+  .ck-header-bar { flex-wrap: wrap; padding: 10px 12px; gap: 10px; }
+  .ck-header-center { order: 3; width: 100%; max-width: 100%; }
+  .ck-main-canvas { padding: 14px 12px 76px; }
+  .ck-hero-editorial { padding: 20px 18px; min-height: 175px; }
+  .ck-footer-inner { grid-template-columns: 1fr; }
+}
